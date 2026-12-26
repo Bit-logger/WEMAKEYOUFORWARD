@@ -92,6 +92,21 @@ def employer_required(view):
     return wrapped
 
 
+def company_email_required(view):
+    """Posting and paying for jobs needs a company email. Signing in does too; this also covers people who were
+    already signed in when the rule started."""
+    @wraps(view)
+    @employer_required
+    def wrapped(*args, **kwargs):
+        if not v.is_company_email(current_employer()["email"]):
+            if ac.wants_json():
+                return jsonify({"ok": False, "error": v.COMPANY_EMAIL_ERROR}), 403
+            flash(v.COMPANY_EMAIL_ERROR, "error")
+            return redirect(url_for("employer_dashboard"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
 def _start_session(employer_id):
     session.clear()  # new session on login prevents session fixation
     session["employer_id"] = employer_id
@@ -113,69 +128,57 @@ def _check_csrf():
 
 
 # ------------------------------------------------------------ register --
+def _confirm_link():
+    return os.environ.get("SUPABASE_EMPLOYER_CONFIRM_REDIRECT_URL", "").strip() or ac.external_url("employer.login")
+
+
+def create_account(email, password):
+    """Create a Supabase Auth employer, who gets a confirmation email. Returns {} or the errors by field."""
+    errors = {}
+    if err := v.validate_company_email(email):
+        errors["email"] = err
+    if err := v.validate_new_password(password):
+        errors["password"] = err
+    if errors:
+        return errors
+    try:
+        # Do not create another employer record for an email already registered in the JOBFLEX employer table.
+        if db.get_employer_by_email(email):
+            return {"email": "An employer account with this email already exists. Log in instead."}
+        result = db.get_auth_client().auth.sign_up({
+            "email": email, "password": password,
+            "options": {"data": {"role": "employer"}, "email_redirect_to": _confirm_link()}})
+        user = getattr(result, "user", None)
+        if not user:
+            return {"form": "The account could not be created. Please try again later."}
+        if getattr(user, "identities", None) == []:
+            # Supabase may return an obfuscated user for an existing Auth email.
+            return {"email": "An account with this email may already exist. Try logging in."}
+        # The matching application record lets login identify this account as an employer. Profile details come later.
+        db.create_employer(email, password_hash=None, onboarding_complete=False)
+        return {}
+    except Exception:
+        current_app.logger.exception("Supabase employer registration failed")
+        return {"form": "Registration could not be completed. You may already have an account: try logging in, "
+                        "or try again later."}
+
+
+REGISTERED = "Registration successful. Check your email to confirm your account, then return here and log in."
+
+
 @bp.route("/register", methods=["GET", "POST"])
 def register():
-    """Create a Supabase Auth employer and send confirmation links to employer login."""
     if current_employer():
         return _after_login(current_employer(), None)
-
     errors, email = {}, ""
     if request.method == "POST":
         email = v.normalise_email(request.form.get("email"))
-        password = request.form.get("password", "")
-
-        if err := v.validate_email(email):
-            errors["email"] = err
-        if err := v.validate_new_password(password):
-            errors["password"] = err
-
+        errors = create_account(email, request.form.get("password", ""))
         if not errors:
-            try:
-                # Do not create another employer record for an email already registered
-                # in the JOBFLEX employer table.
-                if db.get_employer_by_email(email):
-                    errors["email"] = "An employer account with this email already exists. Log in instead."
-                else:
-                    auth = db.get_auth_client()
-                    redirect_to = (
-                        os.environ.get("SUPABASE_EMPLOYER_CONFIRM_REDIRECT_URL", "").strip()
-                        or ac.external_url("employer.login")
-                    )
-                    result = auth.auth.sign_up({
-                        "email": email,
-                        "password": password,
-                        "options": {
-                            "data": {"role": "employer"},
-                            "email_redirect_to": redirect_to,
-                        },
-                    })
-                    user = getattr(result, "user", None)
-                    if not user:
-                        errors["form"] = "Supabase did not create the account. Check Auth settings and try again."
-                    elif getattr(user, "identities", None) == []:
-                        # Supabase may return an obfuscated user for an existing Auth email.
-                        errors["email"] = "An account with this email may already exist. Try logging in."
-                    else:
-                        # Create the matching application record so login can identify
-                        # this account as an employer. Profile details are collected later.
-                        db.create_employer(email, password_hash=None, onboarding_complete=False)
-                        flash(
-                            "Registration successful. Check your email to confirm your account, "
-                            "then return here and log in.",
-                            "success",
-                        )
-                        return redirect(url_for("employer.login"))
-            except Exception:
-                current_app.logger.exception("Supabase employer registration failed")
-                errors["form"] = (
-                    "Registration could not be completed. The email may already be registered, "
-                    "or Supabase/database configuration needs checking."
-                )
-
-    return render_template(
-        "auth/register.html", cfg=CFG, errors=errors, email=email, full_name="",
-        google_enabled=ac.google_configured(),
-    )
+            flash(REGISTERED, "success")
+            return redirect(url_for("employer.login"))
+    return render_template("auth/register.html", cfg=CFG, errors=errors, email=email, full_name="",
+                           google_enabled=ac.google_configured())
 
 
 # --------------------------------------------------------------- skip demo --
@@ -194,6 +197,36 @@ def skip():
 
 
 # --------------------------------------------------------------- login --
+def sign_in(email, password):
+    """Check the password and start the session. Returns (employer or None, errors by field)."""
+    errors = {}
+    if err := v.validate_company_email(email):
+        errors["email"] = err
+    if not password:
+        errors["password"] = "Enter your password."
+    if errors:
+        return None, errors
+    key = ac.lock_key("employer", email)
+    if ac.is_locked(key):
+        return None, {"form": ac.LOCKED}
+    emp = db.get_employer_by_email(email)
+    try:
+        result = db.get_auth_client().auth.sign_in_with_password({"email": email, "password": password})
+        if not getattr(result, "user", None):
+            return None, {"form": "Incorrect email or password."}
+        if not emp:
+            return None, {"form": "This is not an employer account. Register as an employer first."}
+        ac.clear_failures(key)
+        _start_session(emp["id"])
+        return emp, {}
+    except Exception as exc:
+        ac.record_failure(key)
+        if getattr(exc, "code", None) == "email_not_confirmed":       # only said after a correct password
+            ac.resend_confirmation(email, _confirm_link())
+            return None, {"form": ac.CONFIRM_FIRST}
+        return None, {"form": "Incorrect email or password."}
+
+
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     next_url = safe_next(request.values.get("next"))
@@ -204,32 +237,9 @@ def login():
     errors, email = {}, ""
     if request.method == "POST":
         email = v.normalise_email(request.form.get("email"))
-        password = request.form.get("password", "")
-        if err := v.validate_email(email):
-            errors["email"] = err
-        if not password:
-            errors["password"] = "Enter your password."
-        if not errors:
-            key = ac.lock_key("employer", email)
-            if ac.is_locked(key):
-                errors["form"] = "Too many failed attempts. Try again in 15 minutes or reset your password."
-            else:
-                emp = db.get_employer_by_email(email)
-                try:
-                    auth = db.get_auth_client()
-                    result = auth.auth.sign_in_with_password({"email": email, "password": password})
-                    auth_user = getattr(result, "user", None)
-                    if auth_user and emp:
-                        ac.clear_failures(key)
-                        _start_session(emp["id"])
-                        return _after_login(emp, next_url)
-                    if auth_user and not emp:
-                        errors["form"] = "Your Supabase account is not enabled as a JOBFLEX employer. Contact the JOBFLEX administrator."
-                    else:
-                        errors["form"] = "Incorrect email or password."
-                except Exception:
-                    ac.record_failure(key)
-                    errors["form"] = "Incorrect email or password, or email confirmation is still pending."
+        emp, errors = sign_in(email, request.form.get("password", ""))
+        if emp:
+            return _after_login(emp, next_url)
     return render_template("auth/login.html", cfg=CFG, errors=errors, email=email, next_url=next_url,
                            google_enabled=ac.google_configured())
 
@@ -241,7 +251,7 @@ def skip_login():
         eid = seed_demo(secrets.token_urlsafe(12) + "7")
     except Exception as exc:  # Supabase not configured / tables missing
         current_app.logger.warning("Employer skip-login failed: %s", exc)
-        flash("Skip is unavailable right now. Check your Supabase configuration.", "error")
+        flash("Skip is unavailable right now.", "error")
         return redirect(url_for("employer.login"))
     _start_session(eid)
     return redirect(url_for("employer_dashboard"))
@@ -369,7 +379,7 @@ def reset_password():
 @bp.get("/google")
 def google_start():
     if not ac.google_configured():
-        flash("Google sign-in is not configured yet. Check the Supabase URL and public Auth key.", "error")
+        flash("Google sign-in is not available right now. Use your email and password.", "error")
         return redirect(url_for("employer.login"))
     try:
         target = ac.supabase_google_authorize_url(
@@ -378,7 +388,7 @@ def google_start():
         return redirect(target)
     except Exception:
         current_app.logger.exception("Could not start Supabase Google OAuth for employer")
-        flash("Google sign-in could not start. Check your Supabase configuration and redirect URLs.", "error")
+        flash("Google sign-in is not available right now. Use your email and password.", "error")
         return redirect(url_for("employer.login"))
 
 
@@ -395,18 +405,20 @@ def google_callback():
         return fail("Google sign-in session expired. Please try again.")
     code = request.args.get("code", "")
     if not code:
-        return fail("Supabase did not return an authorization code. Please try again.")
+        return fail("Google sign-in failed. Please try again.")
     try:
         user = ac.supabase_exchange_oauth_code(code)
     except Exception:
         current_app.logger.exception("Supabase Google OAuth callback failed for employer")
-        return fail("Google sign-in failed. Check the Supabase provider and redirect URL settings, then try again.")
+        return fail("Google sign-in failed. Please try again.")
 
     email = v.normalise_email(user.get("email"))
     google_sub = ac.google_identity_id(user)
     if not email:
         return fail("Google did not provide an email address.")
     try:
+        if not v.is_company_email(email):
+            return fail(v.COMPANY_EMAIL_ERROR)
         emp = db.get_employer_by_google_sub(google_sub) if google_sub else None
         emp = emp or db.get_employer_by_email(email)
         if emp:

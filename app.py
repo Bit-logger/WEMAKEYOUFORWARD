@@ -13,12 +13,14 @@ load_dotenv()
 
 from flask import Flask, Response, abort, render_template, session, jsonify, request, redirect, url_for, send_file, flash
 from markupsafe import escape
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import data
 import db
 import job_store
 import account
+import api
 import auth_common
 import billing
 import employer_auth
@@ -41,7 +43,7 @@ import validators as v
 import excel_service
 import security
 import seeker_store as store
-from employer_auth import current_company, current_employer, employer_required
+from employer_auth import company_email_required, current_company, current_employer, employer_required
 from seeker_auth import current_seeker, seeker_required
 
 runtime_config.check()          # production stops here, with a clear message, if a required setting is missing
@@ -88,6 +90,7 @@ app.register_blueprint(account.bp)
 app.register_blueprint(billing.bp)
 app.register_blueprint(inbox.bp)
 app.register_blueprint(job_alerts.api_bp)
+app.register_blueprint(api.bp)
 
 
 ADMIN_PATH = admin_auth.url_path()      # secret admin URL prefix (see admin_auth.py)
@@ -104,6 +107,8 @@ ADMIN_API_RULES = {
     "api_admin_delete_resume": ("users.manage", True),
     "api_admin_delete_job": ("jobs.delete", True),
     "api_admin_delete_user": ("users.manage", True),
+    "api_admin_employer_history": ("users.manage", False),
+    "api_admin_message_employer": ("users.manage", False),
 }
 
 
@@ -135,6 +140,7 @@ def inject_globals():
         "demo_role": role,
         "unread": inbox.unread_counts(role, me["id"]) if me else {"bell": 0, "messages": 0},
         "employer_user": employer,
+        "cart_count": len(job_store.unpaid(employer)) if employer else 0,
         "employer_company": current_company(),
         "seeker_user": store.seeker_display(seeker_row) if seeker_row else None,
         "csrf_token": employer_auth.csrf_token,
@@ -224,6 +230,18 @@ def guard_admin_area():
                             "reauth_required": True}), 401
 
 
+@app.before_request
+def guard_api_changes():
+    """Every change through the API: the JSON must be an object, and a signed-in visitor must send the form token.
+    Visitors without a login go on to the address itself, which answers 401 or checks the token (log in, register)."""
+    if not request.path.startswith("/api/") or not request.endpoint or request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    if not isinstance(request.get_json(silent=True), (dict, type(None))):
+        abort(400)
+    if session.get("seeker_id") or session.get("employer_id"):
+        payments.guard_json()
+
+
 @app.after_request
 def audit_admin_api(resp):
     """Every state-changing admin API call is written to the admin audit log (never request bodies)."""
@@ -294,14 +312,9 @@ def index():
                             salary_label=data.salary_label)
 
 
-# What the job list in the browser needs. The rest (texts, view counts, internal ids) stays on the server.
-LIST_FIELDS = ("id", "title", "company", "company_initials", "company_color", "location", "type", "mode", "experience",
-               "industry", "salary_min", "salary_max", "tags", "featured", "urgent", "posted_days_ago")
-
-
 @app.route("/jobs")
 def jobs():
-    live_jobs = [{k: j[k] for k in LIST_FIELDS} for j in data.live_jobs()]
+    live_jobs = [api.list_view(j) for j in data.live_jobs()]
     return render_template(
         "jobs.html",
         jobs_json=live_jobs,
@@ -462,8 +475,6 @@ def employer_dashboard():
     my_candidates = data.candidates_for_employer(employer)
     shortlisted = sum(1 for c in my_candidates if c["stage"] in ("Shortlisted", "Interview", "Offer", "Hired"))
     recent_applicants = sorted(my_candidates, key=lambda c: c["applied_date"], reverse=True)[:5]
-    if request.args.get("bulk_cancelled") == "1":
-        flash("Payment cancelled - you have not been charged. Your uploaded jobs are saved as drafts.", "info")
     bulk_options = {
         "fields": [{"label": f[0], "key": f[1], "required": f[2], "help": f[4]} for f in excel_service.BULK_FIELDS],
         "industries": data.INDUSTRIES, "job_types": data.JOB_TYPES, "work_modes": data.WORK_MODES,
@@ -480,9 +491,14 @@ def employer_dashboard():
 
 
 @app.route("/post-job")
-@employer_required
+@company_email_required
 def post_job():
-    return render_template("post_job.html", industries=data.INDUSTRIES, job_types=data.JOB_TYPES,
+    draft = None
+    if request.args.get("job"):                 # edit a draft that is not paid for yet
+        draft = job_store.own_draft(current_employer(), request.args["job"])
+        if not draft:
+            return render_template("404.html"), 404
+    return render_template("post_job.html", draft=draft and job_store.form_values(draft), industries=data.INDUSTRIES, job_types=data.JOB_TYPES,
                             work_modes=data.WORK_MODES, experience_levels=data.EXPERIENCE_LEVELS,
                             locations=data.LOCATIONS)
 
@@ -519,6 +535,13 @@ def pricing():
     if current_role() == "admin":
         return render_template("pricing.html", packages=data.PACKAGES)
     return redirect(url_for("employer.login", next=url_for("pricing")))
+
+
+@app.route("/cart")
+@employer_required
+def cart():
+    return render_template("cart.html", jobs=job_store.unpaid(current_employer()), price=data.JOB_POST_PRICE,
+                           cancelled=request.args.get("cancelled") == "1")
 
 
 @app.route("/checkout")
@@ -566,12 +589,13 @@ def admin():
         try:
             seekers = db.get_db().table("seekers").select("id, email, full_name, created_at").order("created_at", desc=True).limit(20).execute().data or []
             seekers = [encryption.decrypt_row("seekers", r) for r in seekers]
-            employers = db.get_db().table("employers").select("id, email, created_at, companies(name, registered_name)").order("created_at", desc=True).limit(20).execute().data or []
+            employers = db.get_db().table("employers").select("id, email, created_at, companies(name, registered_name)").order("created_at", desc=True).limit(100).execute().data or []
         except Exception:
             pass
     return render_template("admin.html", stats=stats, live_jobs=live_jobs,
                             pending_jobs=pending_jobs, rejected_jobs=rejected_jobs,
                             all_jobs=every_job, reports=job_store.reports(), revenue=stats["revenue_month"],
+                            deletions=job_store.deletions(50) if can("audit.view") else [],
                             revenue_trend=job_store.revenue_by_month() if can("payments.view") else [],
                             seekers=seekers, employers=employers,
                             applications=job_store.admin_applications(60) if can("applications.manage") else [],
@@ -588,6 +612,22 @@ def api_admin_location_scope():
     return jsonify({"ok": ok, "message": msg, "scope": settings_store.location_scope()}), 200 if ok else 400
 
 
+@app.errorhandler(HTTPException)
+def http_error(e):
+    """The API always answers in JSON, also for errors."""
+    if not request.path.startswith("/api/"):
+        return e
+    messages = {400: "The request is not valid.", 403: "This page is out of date. Reload it and try again. (API: send the X-CSRF-Token header.)",
+                405: "This address does not accept this method.", 413: "The file or text is too large.",
+                415: "Send JSON with the header Content-Type: application/json.",
+                429: "Too many requests. Please wait a minute.", 500: "Something went wrong. Please try again."}
+    resp = jsonify({"ok": False, "error": messages.get(e.code, e.name)})
+    resp.status_code = e.code or 500
+    if e.code == 405 and getattr(e, "valid_methods", None):
+        resp.headers["Allow"] = ", ".join(e.valid_methods)
+    return resp
+
+
 @app.errorhandler(404)
 def not_found(e):
     if request.path.startswith("/api/"):
@@ -598,7 +638,8 @@ def not_found(e):
 # --------------------------------------------------------------- API ----
 @app.post("/api/demo-role")
 def api_demo_role():
-    role = (request.json or {}).get("role", "guest")
+    payments.guard_json()
+    role = (request.get_json(silent=True) or {}).get("role", "guest")
     if role not in ("guest", "seeker", "admin", "employer"):
         return jsonify({"ok": False}), 400
     # Testing phase: instant seeker/employer demo switching. Admin can never be reached from here, and the reply
@@ -643,7 +684,7 @@ def api_demo_role():
 
 
 @app.post("/api/post-job")
-@employer_required
+@company_email_required
 def api_post_job():
     payload = request.get_json(silent=True) or {}
     # The same rules as a bulk upload: nothing the employer left out is filled in for them.
@@ -651,11 +692,26 @@ def api_post_job():
     if issues:
         return jsonify({"ok": False, "error": " ".join(issues), "issues": issues}), 400
     return jsonify({"ok": True, "job_id": job_store.create_job(
-        job_store.draft_row(current_employer(), current_company(), job))})
+        job_store.draft_row(current_employer(), current_company(), job))}), 201
+
+
+@app.put("/api/employer/jobs/<int:job_id>")
+@company_email_required
+def api_edit_draft(job_id):
+    """Change a draft. A job that is online or was paid for can't be changed here."""
+    payments.guard_json()
+    if not job_store.own_draft(current_employer(), job_id):
+        return jsonify({"ok": False, "error": "Draft not found."}), 404
+    job, issues = excel_service.normalize_job(request.get_json(silent=True))
+    if issues:
+        return jsonify({"ok": False, "error": " ".join(issues), "issues": issues}), 400
+    if not job_store.save_draft(current_employer(), current_company(), job_id, job):
+        return jsonify({"ok": False, "error": "This job is no longer a draft."}), 409
+    return jsonify({"ok": True, "job_id": job_id})
 
 
 @app.post("/api/checkout")
-@employer_required
+@company_email_required
 def api_checkout():
     if payments.enabled():
         # Real payments are on: a job can only go live after Stripe confirms payment (payments.fulfill).
@@ -667,7 +723,7 @@ def api_checkout():
     package = data.STANDARD_PACKAGE
     try:
         wanted = int(payload.get("job_id") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         wanted = 0
     job = job_store.get_job(wanted) if wanted else job_store.latest_draft(employer)
     if not job or job.get("employer_id") != employer["id"] or job.get("status") not in payments.PAYABLE:
@@ -680,7 +736,7 @@ def api_checkout():
 @employer_required
 def api_move_stage(candidate_id):
     payload = request.get_json(silent=True) or {}
-    stage, details, extra = payload.get("stage"), {}, ""
+    stage, details, extra = v.text(payload, "stage"), {}, ""
     if stage == "Interview":
         when, error = _interview_time(payload.get("interview_at"))
         if error:
@@ -746,6 +802,12 @@ def employer_applicant_cv(application_id):
     return redirect(target)
 
 
+def _admin_reason():
+    """What the admin wants the employer to know (optional)."""
+    body = request.get_json(silent=True)
+    return _long_text(body.get("reason"), 300) if isinstance(body, dict) else ""
+
+
 @app.post("/api/admin/jobs/<int:job_id>/moderate")
 def api_moderate(job_id):
     admin_auth.require_admin()
@@ -758,7 +820,10 @@ def api_moderate(job_id):
         return jsonify({"ok": False, "error": "This job's paid time is over or not paid yet. The employer has to pay "
                                               "for it before it can go live."}), 409
     if action in mapping:
+        before = job["status"]
         job_store.update_job(job_id, status=mapping[action])
+        if mapping[action] != before:
+            inbox.job_moderated(job, mapping[action], _admin_reason())
         return jsonify({"ok": True, "status": mapping[action]})
     return jsonify({"ok": False}), 400
 
@@ -823,7 +888,7 @@ def api_parse_job_excel():
 
 
 @app.post("/api/employer/jobs/bulk-upload")
-@employer_required
+@company_email_required
 def api_bulk_upload_jobs():
     """Save the jobs the employer confirmed as unpaid drafts. They go live after /api/payments/bulk-checkout."""
     payments.guard_json()
@@ -836,15 +901,27 @@ def api_bulk_upload_jobs():
         res["unit_price"] = data.JOB_POST_PRICE
         res["currency"] = data.JOB_POST_CURRENCY
         res["total"] = float(payments.bulk_total(res["created_count"]))
-    return jsonify(res), 200 if res.get("ok") else 400
+    return jsonify(res), 201 if res.get("ok") else 400
 
 
 # --- Complete Deletion Endpoints ----------------------------------------------
+def _delete_confirmed():
+    """Deleting an account or a job needs {"confirm": "DELETE"} (typed by the person) and the form token."""
+    payments.guard_json()
+    body = request.get_json(silent=True)
+    return isinstance(body, dict) and body.get("confirm") == "DELETE"
+
+
+CONFIRM_DELETE = ({"ok": False, "error": "Type DELETE to confirm."}, 400)
+
+
 @app.post("/api/employer/jobs/<int:job_id>/delete")
 @employer_required
 def api_delete_employer_job(job_id):
     """Delete an employer's job posting and cascade associated applications."""
-    ok, msg = job_store.delete_job(job_id, employer=current_employer())
+    if not _delete_confirmed():
+        return CONFIRM_DELETE
+    ok, msg = job_store.delete_job(job_id, employer=current_employer(), actor="employer")
     if not ok:
         return jsonify({"ok": False, "error": msg}), 403 if "permission" in msg.lower() else 404
     return jsonify({"ok": True, "message": msg})
@@ -854,10 +931,14 @@ def api_delete_employer_job(job_id):
 @employer_required
 def api_delete_employer_account():
     """Permanently delete employer account, company, and all jobs."""
+    if not _delete_confirmed():
+        return CONFIRM_DELETE
     emp = current_employer()
+    company = (current_company() or {}).get("name", "")
     ok, msg = job_store.delete_employer_account(emp["id"])
     if not ok:
         return jsonify({"ok": False, "error": msg}), 500
+    job_store.log_deletion("employer", emp["id"], "employer", emp["id"], company)
     session.clear()
     return jsonify({"ok": True, "redirect": url_for("index")})
 
@@ -866,10 +947,13 @@ def api_delete_employer_account():
 @seeker_required
 def api_delete_seeker_account():
     """Permanently delete seeker account, profile, resumes, and applications."""
+    if not _delete_confirmed():
+        return CONFIRM_DELETE
     seeker = current_seeker()
     ok = store.delete_seeker_account(seeker["id"])
     if not ok:
         return jsonify({"ok": False, "error": "Failed to delete account."}), 500
+    job_store.log_deletion("seeker", seeker["id"], "seeker", seeker["id"])
     session.clear()
     return jsonify({"ok": True, "redirect": url_for("index")})
 
@@ -912,9 +996,10 @@ def api_admin_delete_resume(user_id):
 def api_admin_delete_job(job_id):
     """Admin endpoint to permanently delete any job posting."""
     admin_auth.require_admin()
-    ok, msg = job_store.delete_job(job_id)
+    job = data.get_job(job_id)
+    ok, msg = job_store.delete_job(job_id, actor="admin")
     if ok:
-        job_store.log_deletion("job", job_id, "admin")
+        inbox.job_moderated(job, "Deleted", _admin_reason())
     return jsonify({"ok": ok, "message": msg}), 200 if ok else 404
 
 
@@ -922,10 +1007,41 @@ def api_admin_delete_job(job_id):
 def api_admin_delete_user(user_type, user_id):
     """Admin endpoint to delete any seeker or employer account."""
     admin_auth.require_admin()
+    company = (db.get_company(user_id) or {}).get("name", "") if user_type == "employer" else ""
+    employer = db.get_employer(user_id) if user_type == "employer" else None
     ok, msg = job_store.admin_delete_user(user_type, user_id)
     if ok:
-        job_store.log_deletion(user_type, user_id, "admin")
+        job_store.log_deletion(user_type, user_id, "admin", detail=company)
+        if employer and not employer.get("is_demo"):        # the notifications are gone with the account: only an email is left
+            reason = _admin_reason()
+            auth_common.in_background(
+                auth_common.send_email, employer["email"], "Your JOBFLEX account was deleted",
+                "Hello,\n\nJOBFLEX deleted your employer account with its jobs and applications."
+                + (f"\n\nReason: {reason}" if reason else "") + f"\n\nQuestions? Write to {SUPPORT_EMAIL}.")
     return jsonify({"ok": ok, "message": msg}), 200 if ok else 400
+
+
+@app.get("/api/admin/employers/<int:employer_id>/history")
+def api_admin_employer_history(employer_id):
+    admin_auth.require_admin()
+    if not db.get_employer(employer_id):
+        return jsonify({"ok": False, "error": "Employer not found."}), 404
+    return jsonify({"ok": True, "history": job_store.employer_history(
+        employer_id, payments=admin_auth.has_permission("payments.view"))})
+
+
+@app.post("/api/admin/employers/<int:employer_id>/message")
+def api_admin_message_employer(employer_id):
+    """A notice from JOBFLEX to one employer: in their notifications and by email."""
+    admin_auth.require_admin()
+    body = request.get_json(silent=True)
+    text = _long_text(body.get("message"), 500) if isinstance(body, dict) else ""
+    if not text:
+        return jsonify({"ok": False, "error": "Write a message first."}), 422
+    if not db.get_employer(employer_id):
+        return jsonify({"ok": False, "error": "Employer not found."}), 404
+    inbox.notify("employer", employer_id, "admin", "Message from JOBFLEX", text, "/employer/notifications")
+    return jsonify({"ok": True}), 201
 
 
 # ------------------------------------------------------------------ CLI --

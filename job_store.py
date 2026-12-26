@@ -13,6 +13,7 @@ import auth_common
 import cv_files
 from db import get_db
 import encryption
+import profile_store
 
 log = logging.getLogger(__name__)
 
@@ -60,15 +61,19 @@ def went_live_at(job):
     return _parse_ts(job.get("published_at") or job.get("created_at"))
 
 
+def last_day(job):
+    """The last day a published job is online."""
+    try:
+        return date.fromisoformat(str(job.get("closing_date"))[:10])
+    except ValueError:
+        return went_live_at(job).date() + timedelta(days=LIVE_DAYS)
+
+
 def _expired(job):
     """True once a published job's time is over. Sample jobs stay online."""
     if job.get("status") != "Approved" or job.get("is_demo"):
         return False
-    try:
-        last_day = date.fromisoformat(str(job.get("closing_date"))[:10])
-    except ValueError:
-        last_day = went_live_at(job).date() + timedelta(days=LIVE_DAYS)
-    return last_day < _now().date()
+    return last_day(job) < _now().date()
 
 
 def _shape(row, counts):
@@ -226,7 +231,30 @@ def publish_job(job_id, package):
                closing_date=(chosen if today < chosen < end else end).isoformat())
 
 
-def delete_job(job_id, employer=None):
+def own_draft(employer, job_id):
+    job = get_job(job_id)
+    return job if job and job["status"] == "Draft" and job.get("employer_id") == employer["id"] else None
+
+
+def form_values(job):
+    """A stored job with the field names of the post-a-job form."""
+    out = {k: job[k] for k in ("id", "title", "location", "type", "mode", "experience", "industry", "salary_min",
+                               "salary_max", "closing_date", "responsibilities", "requirements", "benefits")}
+    return {**out, "description": job["about_role"], "skills": job["tags"]}
+
+
+def save_draft(employer, company, job_id, job):
+    """Replace the contents of a draft. False when it has been paid for or deleted in the meantime."""
+    values = draft_row(employer, company, job)
+    for key in ("status", "views", "package", "featured", "urgent"):
+        values.pop(key)
+    rows = get_db().table("jobs").update({**values, "updated_at": _now().isoformat()}).eq("id", job_id) \
+        .eq("employer_id", employer["id"]).eq("status", "Draft").execute().data
+    _invalidate()
+    return bool(rows)
+
+
+def delete_job(job_id, employer=None, actor=None):
     """Permanently delete a job with its applications and saved entries. Its orders stay: they are the
     employer's billing history. If employer is provided, verifies ownership."""
     job = get_job(job_id)
@@ -239,6 +267,8 @@ def delete_job(job_id, employer=None):
         get_db().table("saved_jobs").delete().eq("job_id", job_id).execute()
         get_db().table("jobs").delete().eq("id", job_id).execute()
         _invalidate()
+        if actor:
+            log_deletion("job", job_id, actor, employer["id"] if employer else None, f"{job['title']}, {job['company']}")
         return True, "Job deleted successfully."
     except Exception as exc:
         log.error("Failed to delete job %s: %s", job_id, exc)
@@ -384,9 +414,13 @@ def add_view(job_id):
             pass
 
 
+def unpaid(employer):
+    """The cart: jobs this employer wrote but has not paid for."""
+    return [j for j in all_jobs() if j.get("employer_id") == employer["id"] and j["status"] == "Draft"]
+
+
 def latest_draft(employer):
-    drafts = [j for j in all_jobs() if j.get("employer_id") == employer["id"] and j["status"] == "Draft"]
-    return drafts[0] if drafts else None
+    return next(iter(unpaid(employer)), None)
 
 
 # ------------------------------------------------- employer applicants --
@@ -405,8 +439,7 @@ def candidates_for_employer(employer):
             ids = seeker_ids[start:start + 200]
             for r in get_db().table("seekers").select("id,email,full_name").in_("id", ids).execute().data or []:
                 seekers[r["id"]] = encryption.decrypt_row("seekers", r)
-            for r in get_db().table("seeker_profiles").select("*").in_("seeker_id", ids).execute().data or []:
-                profiles[r["seeker_id"]] = encryption.decrypt_row("seeker_profiles", r)
+            profiles.update(profile_store.load(ids))
         with_cv = cv_files.owners(seeker_ids)
         out = []
         for a in apps:
@@ -575,6 +608,37 @@ def log_deletion(entity, entity_id, actor_role, actor_id=None, detail=""):
                                                "actor_id": actor_id, "detail": (detail or "")[:300]}).execute()
     except Exception as exc:
         log.info("deletion_log not written (%s)", exc)
+
+
+def deletions(limit=50):
+    """The deletion history for admins, newest first."""
+    try:
+        return get_db().table("deletion_log").select("*").order("id", desc=True).limit(limit).execute().data or []
+    except Exception as exc:
+        log.warning("Deletion history not available (%s)", type(exc).__name__)
+        return []
+
+
+def employer_history(employer_id, payments=False):
+    """What happened with an employer, newest first, for admins: jobs, payments, deletions and notices sent to them."""
+    def rows(table, **match):
+        query = get_db().table(table).select("*")
+        for col, value in match.items():
+            query = query.eq(col, value)
+        return query.order("id", desc=True).limit(100).execute().data or []
+    out = [{"at": r["created_at"], "what": "Job written", "detail": f"{r['title']} (now: {_shape(r, {})['status']})"}
+           for r in rows("jobs", employer_id=employer_id)]
+    out += [{"at": r["created_at"], "what": f"{r['entity'].capitalize()} deleted by the employer", "detail": r["detail"]}
+            for r in rows("deletion_log", actor_role="employer", actor_id=employer_id)]
+    if payments:
+        out += [{"at": r["created_at"], "what": "Payment" if r["status"] == "paid" else "Payment not finished",
+                 "detail": f"{r['amount']:.2f} {r['currency'].upper()}"} for r in rows("payments", employer_id=employer_id)]
+    try:
+        out += [{"at": r["created_at"], "what": "Notice sent", "detail": f"{r['title']}. {r['body']}"}
+                for r in rows("notifications", employer_id=employer_id) if r["kind"] in ("job", "ending", "ended", "admin")]
+    except Exception as exc:
+        log.warning("Notices not available (%s). Run supabase/migration_008.", type(exc).__name__)
+    return sorted(out, key=lambda e: str(e["at"]), reverse=True)[:100]
 
 
 def delete_application(application_id, employer=None, admin=False):

@@ -4,7 +4,7 @@ A conversation belongs to one application: only the applicant and the employer w
 Needs supabase/migration_008; until it has been run both lists are simply empty.
 """
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
@@ -14,12 +14,14 @@ import encryption
 import job_store
 import security
 import seeker_store
+import settings_store
 from account import ROLES, signed_in
 from db import get_db
 
 log = logging.getLogger(__name__)
 bp = Blueprint("inbox", __name__)
 MAX_MESSAGE = 2000
+MESSAGE_LIMIT = 25          # messages each side may send about one application; after that they use email or phone
 
 
 @bp.before_request
@@ -134,6 +136,40 @@ def _people(role, me):
     return out
 
 
+def messages_left(role, thread):
+    """How many more messages this side may send in a conversation."""
+    return max(0, MESSAGE_LIMIT - sum(1 for m in thread if m["sender"] == role))
+
+
+def clean_body(value):
+    return (value if isinstance(value, str) else "").replace("\r\n", "\n").strip()
+
+
+def send_message(role, me, application, job, body):
+    """Used by the page and the API. Returns (HTTP status, error message or None)."""
+    if not body:
+        return 422, "Write a message first."
+    if len(body) > MAX_MESSAGE:
+        return 422, f"Messages can have up to {MAX_MESSAGE:,} characters."
+    if security.too_often(("message", role, me["id"]), 20):
+        return 429, "You're sending messages too quickly. Please wait a minute."
+    try:
+        sent = get_db().table("messages").select("id").eq("application_id", application["id"]).eq("sender", role) \
+            .limit(MESSAGE_LIMIT).execute().data or []
+        if len(sent) >= MESSAGE_LIMIT:
+            return 409, f"You have sent all {MESSAGE_LIMIT} messages for this application. Continue by email or phone."
+        get_db().table("messages").insert(encryption.encrypt_row("messages", {
+            "application_id": application["id"], "sender": role, "body": body})).execute()
+    except Exception as exc:
+        log.error("Message not saved (%s)", type(exc).__name__)
+        return 503, "Your message was not sent. Please try again."
+    other = "seeker" if role == "employer" else "employer"
+    notify(other, application["seeker_id"] if other == "seeker" else job.get("employer_id"), "message",
+           f"New message about {job['title']}", f"You have a new message about the {job['title']} job.",
+           conversation_link(other, application["id"]), application["id"], once=True)
+    return 201, None
+
+
 @bp.get(f"/{ROLES}/messages")
 @signed_in
 def messages(role, me):
@@ -159,26 +195,11 @@ def conversation(role, me, application_id):
     here = url_for("inbox.conversation", role=role, application_id=application_id)
     draft = ""
     if request.method == "POST":
-        draft = (request.form.get("body") or "").replace("\r\n", "\n").strip()
-        if not draft:
-            flash("Write a message first.", "error")
-        elif len(draft) > MAX_MESSAGE:
-            flash(f"Messages can have up to {MAX_MESSAGE:,} characters.", "error")
-        elif security.too_often(("message", role, me["id"]), 20):
-            flash("You're sending messages too quickly. Please wait a minute.", "error")
-        else:
-            try:
-                get_db().table("messages").insert(encryption.encrypt_row("messages", {
-                    "application_id": application_id, "sender": role, "body": draft})).execute()
-            except Exception as exc:
-                log.error("Message not saved (%s)", type(exc).__name__)
-                flash("Your message was not sent. Please try again.", "error")
-            else:
-                other = "seeker" if role == "employer" else "employer"
-                notify(other, application["seeker_id"] if other == "seeker" else job.get("employer_id"), "message",
-                       f"New message about {job['title']}", f"You have a new message about the {job['title']} job.",
-                       conversation_link(other, application_id), application_id, once=True)
-                return redirect(here)
+        draft = clean_body(request.form.get("body"))
+        _status, error = send_message(role, me, application, job, draft)
+        if not error:
+            return redirect(here)
+        flash(error, "error")
     try:
         thread = _messages([application_id])
         _mark_read(role, me["id"], link=conversation_link(role, application_id))
@@ -187,7 +208,7 @@ def conversation(role, me, application_id):
         thread = []
     person = _people(role, me).get(application_id) or {"name": "Conversation", "job": job["title"], "initials": "?"}
     return render_template("inbox/conversation.html", role=role, thread=thread, person=person, job=job, draft=draft,
-                           max_message=MAX_MESSAGE)
+                           max_message=MAX_MESSAGE, message_limit=MESSAGE_LIMIT, left=messages_left(role, thread))
 
 
 # --------------------------------------------- what happened to an application --
@@ -195,6 +216,45 @@ def new_application(job):
     notify("employer", job.get("employer_id"), "application", f"New applicant for {job['title']}",
            f"Someone applied for your {job['title']} job. Open your applicants board to see their profile.",
            f"/applicants?job={job['id']}", once=True)
+
+
+# --------------------------------------------- what happened to an employer's job --
+JOB_NEWS = {
+    "Approved": ("Your job is online", "JOBFLEX approved your {title} job. Job seekers can see it now."),
+    "Rejected": ("Your job was not approved", "JOBFLEX took your {title} job offline because it was not approved."),
+    "Suspended": ("Your job was suspended", "JOBFLEX suspended your {title} job. Job seekers can't see it."),
+    "Review": ("Your job is being reviewed", "JOBFLEX is reviewing your {title} job. Job seekers can't see it until that is done."),
+    "Deleted": ("Your job was deleted", "JOBFLEX deleted your {title} job and its applications."),
+}
+WARN_DAYS = 3
+ENDED_DAYS = 14             # no news about jobs that ended longer ago
+
+
+def job_moderated(job, status, reason=""):
+    title, body = JOB_NEWS[status]
+    notify("employer", job.get("employer_id"), "job", f"{title}: {job['title']}",
+           " ".join(filter(None, [body.format(title=job["title"]), reason and f"Reason: {reason}"])), "/dashboard/employer")
+
+
+def job_end_notices():
+    """Tell employers once when a paid job has at most WARN_DAYS days left, and once when it has ended."""
+    today = datetime.now(timezone.utc).date()
+    for job in data.all_jobs():
+        if not job.get("employer_id") or job.get("is_demo") or job["status"] not in ("Approved", job_store.EXPIRED):
+            continue
+        end = job_store.last_day(job)
+        day = f"{end.day} {end:%B %Y}"
+        if today <= end <= today + timedelta(days=WARN_DAYS):
+            kind, title = "ending", f"Your job ends soon: {job['title']}"
+            text = f"The last day of your {job['title']} job is {day}. After that you can post it again from your dashboard."
+        elif today - timedelta(days=ENDED_DAYS) <= end < today:
+            kind, title = "ended", f"Your job has ended: {job['title']}"
+            text = (f"The paid time of your {job['title']} job ended on {day}. Job seekers can't see it any more. "
+                    "Your applicants stay in your dashboard, where you can also post the job again.")
+        else:
+            continue
+        if settings_store.claim(f"job-{kind}:{job['id']}:{end.isoformat()}"):
+            notify("employer", job["employer_id"], kind, title, text, "/dashboard/employer")
 
 
 STAGE_NEWS = {

@@ -26,15 +26,19 @@
     <p class="text-sm text-ink/60">No messages yet. Write the first one below.</p>
     {% endif %}
 
+    {% if not left %}
+    <p class="mt-6 pt-5 border-t border-grey-line text-sm text-ink/60" id="reply" role="status">You have sent all {{ message_limit }} messages for this application. {% if role == 'employer' %}Continue by email: the address is on your <a class="auth-link" href="{{ url_for('applicants') }}">applicants board</a>, under View profile.{% else %}Continue by email or phone with the contact details you shared here.{% endif %}</p>
+    {% else %}
     <form method="post" class="mt-6 pt-5 border-t border-grey-line" id="reply">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label for="message-body" class="text-sm font-medium text-navy block mb-1.5">Your message</label>
       <textarea id="message-body" name="body" rows="4" required maxlength="{{ max_message }}" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">{{ draft }}</textarea>
       <div class="flex items-center justify-between gap-3 mt-3 flex-wrap">
-        <p class="text-xs text-ink/50">Never send bank details, passwords or money for a job.</p>
+        <p class="text-xs text-ink/50"><strong class="text-navy">{{ left }} of {{ message_limit }} messages left.</strong> Share your email or phone number if you want to keep talking. Never send bank details, passwords or money for a job.</p>
         <button type="submit" class="btn btn-primary btn-sm"><i data-lucide="send" class="w-4 h-4"></i>Send</button>
       </div>
     </form>
+    {% endif %}
   </div>
 </div>
 {% endblock %}
@@ -42,6 +46,6 @@
 <script>
 // Open at the newest message, and do not send the same message twice on a double click.
 document.getElementById('reply').scrollIntoView({ block: 'end' });
-document.getElementById('reply').addEventListener('submit', (e) => { e.target.querySelector('[type="submit"]').disabled = true; });
+document.querySelector('form#reply')?.addEventListener('submit', (e) => { e.target.querySelector('[type="submit"]').disabled = true; });
 </script>
 {% endblock %}

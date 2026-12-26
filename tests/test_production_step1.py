@@ -59,6 +59,7 @@ def sign_in(client, **ids):
     with client.session_transaction() as s:
         s.clear()
         s.update(ids, _csrf="tok", auth_at=time.time())
+    client.environ_base["HTTP_X_CSRF_TOKEN"] = "tok"
     return client
 
 

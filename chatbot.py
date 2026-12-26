@@ -220,7 +220,8 @@ def chat():
     reply = None
     if groq_service.get_api_key():
         history = []
-        for h in (payload.get("history") or [])[-MAX_HISTORY:]:
+        sent = payload.get("history")
+        for h in (sent if isinstance(sent, list) else [])[-MAX_HISTORY:]:
             if isinstance(h, dict) and h.get("role") in ("user", "assistant"):
                 history.append(f"{h['role'].title()}: {str(h.get('content') or '')[:400]}")
         job_lines = "\n".join(f"- {j['title']} at {j['company']} ({j['location']})" for j in jobs) or "none"

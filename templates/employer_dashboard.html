@@ -21,7 +21,7 @@
 
 {# A draft has to be paid for once; a job whose time is over can be paid for again. #}
 {% macro pay_link(job, cls) %}
-  {% if job.status in ('Draft', 'Expired') and job.employer_id %}<a href="{{ url_for('checkout', job=job.id) }}" class="{{ cls }}">{{ 'Publish' if job.status == 'Draft' else 'Post again' }}</a>{% endif %}
+  {% if job.status == 'Draft' and job.employer_id %}<a href="{{ url_for('post_job', job=job.id) }}" class="{{ cls }}">Edit</a> {% endif %}{% if job.status in ('Draft', 'Expired') and job.employer_id %}<a href="{{ url_for('checkout', job=job.id) }}" class="{{ cls }}">{{ 'Publish' if job.status == 'Draft' else 'Post again' }}</a>{% endif %}
 {% endmacro %}
 
 {% macro css_style(val) %}{{ ('style="' ~ val ~ '"')|safe }}{% endmacro %}
@@ -173,7 +173,7 @@
       <div class="px-5 sm:px-6 py-5 border-b border-white/10 flex items-center justify-between gap-3">
         <div>
           <h2 id="perf-title" class="nx-h text-lg flex items-center gap-2"><span class="text-mint">✦</span> My Job Listings</h2>
-          <p class="text-xs text-cream/55 mt-0.5">Views, applications and status for each of your roles</p>
+          <p class="text-xs text-cream/55 mt-0.5">Views, applications and status for each of your roles. You can delete a job in <a class="nx-link" href="{{ url_for('account.settings', role='employer') }}#delete-options">account settings</a>.</p>
         </div>
         <div class="flex items-center gap-2.5">
           <button type="button" onclick="document.getElementById('btn-open-bulk-modal').click()" class="btn btn-outline btn-sm !py-1 text-xs"><i data-lucide="upload" class="w-3.5 h-3.5 text-mint"></i> Bulk Upload</button>
@@ -204,9 +204,7 @@
             <td class="whitespace-nowrap">{{ job.posted_days_ago|posted_label }}</td>
             <td class="text-right whitespace-nowrap">
               {{ pay_link(job, 'btn btn-outline btn-sm !py-1 text-xs mr-1') }}
-              <button type="button" class="btn btn-ghost btn-sm text-rose/70 hover:text-rose hover:bg-rose/10 !p-1.5 rounded-lg transition-colors" title="Delete job posting" data-title="{{ job.title }}" onclick="confirmDeleteJob({{ job.id }}, this.dataset.title)">
-                <i data-lucide="trash-2" class="w-4 h-4"></i>
-              </button>
+              <a href="{{ url_for('job_details', job_id=job.id) }}" class="btn btn-ghost btn-sm !py-1 text-xs">View</a>
             </td>
           </tr>
           {% endfor %}
@@ -221,7 +219,6 @@
           </div>
           <div class="flex items-center justify-between gap-3 text-xs text-cream/55 pt-2 border-t border-white/5">
             <div class="flex gap-3 items-center"><span>{{ job.views or 0 }} views</span><span>{{ job.applications_count or 0 }} apps</span>{{ pay_link(job, 'nx-link') }}</div>
-            <button type="button" class="text-rose/80 hover:text-rose flex items-center gap-1 text-xs" data-title="{{ job.title }}" onclick="confirmDeleteJob({{ job.id }}, this.dataset.title)"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete</button>
           </div>
         </div>
         {% endfor %}
@@ -305,7 +302,7 @@
 
           <p class="text-sm font-bold text-white mb-2">2. Upload your file</p>
           <div id="excel-dropzone" class="border-2 border-dashed border-white/20 hover:border-mint/50 rounded-2xl p-8 text-center cursor-pointer transition-colors bg-white/[0.02] opacity-50" aria-disabled="true">
-            <input type="file" id="excel-file-input" accept=".xlsx,.csv,.docx,.pdf,.txt" class="hidden">
+            <input type="file" id="excel-file-input" aria-label="File with your jobs" accept=".xlsx,.csv,.docx,.pdf,.txt" class="hidden">
             <div class="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center bg-mint/15 text-mint mb-3">
               <i data-lucide="upload-cloud" class="w-7 h-7"></i>
             </div>
@@ -362,24 +359,6 @@
           <div id="bulk-skipped-notice" class="text-xs text-amber mt-3 max-w-sm mx-auto" style="display:none"></div>
           <button type="button" onclick="location.reload()" class="btn btn-primary px-6 py-2.5 mt-6 font-bold">Done</button>
         </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= DELETE JOB CONFIRMATION MODAL ================= -->
-  <div id="delete-job-modal" class="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-navy/80 backdrop-blur-md" style="display:none" role="dialog" aria-modal="true">
-    <div class="bg-[#0D153B] border border-white/15 rounded-2xl w-full max-w-md p-6 shadow-2xl text-center space-y-4">
-      <div class="w-12 h-12 rounded-full bg-rose/15 text-rose mx-auto flex items-center justify-center">
-        <i data-lucide="trash-2" class="w-6 h-6"></i>
-      </div>
-      <div>
-        <h4 class="font-display font-bold text-lg text-white">Delete Job Posting?</h4>
-        <p class="text-xs text-cream/65 mt-1">Are you sure you want to delete <strong id="delete-job-title" class="text-white">this role</strong>?</p>
-        <p class="text-[11px] text-cream/45 mt-2">This job will immediately be removed from public search results and all candidate applications will be cleaned up.</p>
-      </div>
-      <div class="flex gap-3 justify-center pt-2">
-        <button type="button" onclick="closeDeleteJobModal()" class="btn btn-outline btn-sm flex-1">Cancel</button>
-        <button type="button" id="btn-confirm-delete-job" class="btn btn-sm flex-1 bg-rose hover:bg-rose/80 text-white font-bold">Delete Job</button>
       </div>
     </div>
   </div>
@@ -644,47 +623,5 @@
     }
   });
 
-  // --- Delete Job Confirmation ---
-  let jobToDeleteId = null;
-  const deleteJobModal = document.getElementById('delete-job-modal');
-  const confirmDeleteBtn = document.getElementById('btn-confirm-delete-job');
-
-  window.confirmDeleteJob = function(jobId, jobTitle) {
-    jobToDeleteId = jobId;
-    document.getElementById('delete-job-title').textContent = `"${jobTitle}"`;
-    deleteJobModal.style.display = 'flex';
-    if (window.lucide) window.lucide.createIcons();
-  };
-
-  window.closeDeleteJobModal = function() {
-    deleteJobModal.style.display = 'none';
-    jobToDeleteId = null;
-  };
-
-  if (confirmDeleteBtn) {
-    confirmDeleteBtn.addEventListener('click', async () => {
-      if (!jobToDeleteId) return;
-      confirmDeleteBtn.disabled = true;
-      confirmDeleteBtn.textContent = 'Deleting...';
-      try {
-        const resp = await fetch(`/api/employer/jobs/${jobToDeleteId}/delete`, { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': CSRF } });
-        const res = await resp.json();
-        if (res.ok) {
-          const row = document.getElementById(`job-row-${jobToDeleteId}`);
-          if (row) row.remove();
-          const card = document.getElementById(`job-card-${jobToDeleteId}`);
-          if (card) card.remove();
-          closeDeleteJobModal();
-        } else {
-          showToast(res.error || 'The job could not be deleted. Please try again.', { icon: 'alert-circle' });
-        }
-      } catch (err) {
-        showToast('No connection. Please try again.', { icon: 'alert-circle' });
-      } finally {
-        confirmDeleteBtn.disabled = false;
-        confirmDeleteBtn.textContent = 'Delete Job';
-      }
-    });
-  }
 </script>
 {% endblock %}

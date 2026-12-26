@@ -59,30 +59,4 @@
   <button type="submit" class="btn btn-accent btn-block mt-7"><span class="btn-label">{{ 'Save changes' if editing else 'Save and continue' }}</span><i data-lucide="arrow-right" class="w-4 h-4"></i></button>
   {% if editing %}<p class="auth-foot"><a class="auth-link" href="{{ url_for('employer_dashboard') }}">Cancel</a></p>{% endif %}
 </form>
-{% if editing %}
-<div class="mt-8 border border-rose/30 bg-rose/[0.04] rounded-2xl p-5">
-  <h3 class="font-display font-bold text-sm text-rose flex items-center gap-2"><i data-lucide="alert-triangle" class="w-4 h-4"></i> Danger zone</h3>
-  <p class="text-xs text-cream/60 mt-1">Permanently delete your employer account, company profile, every job listing and all applications to them. This cannot be undone.</p>
-  <button type="button" id="btn-delete-employer" class="btn btn-sm mt-3 bg-rose hover:bg-rose/80 text-white font-bold inline-flex items-center gap-1.5"><i data-lucide="trash-2" class="w-4 h-4"></i> Delete employer account</button>
-</div>
-<script>
-(function () {
-  var btn = document.getElementById('btn-delete-employer');
-  if (!btn) return;
-  btn.addEventListener('click', async function () {
-    var typed = prompt('This permanently deletes your company, all job listings and all applications.\n\nType DELETE to confirm.');
-    if (typed !== 'DELETE') return;
-    btn.disabled = true;
-    try {
-      var meta = document.querySelector('meta[name="csrf-token"]');
-      var res = await fetch('/api/employer/delete-account', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': meta ? meta.content : '' } });
-      var data = await res.json();
-      if (data.ok) { window.location.href = data.redirect || '/'; return; }
-      showToast(data.error || 'Your account could not be deleted. Please try again.', { icon: 'alert-circle' });
-    } catch (e) { showToast('No connection. Please try again.', { icon: 'alert-circle' }); }
-    btn.disabled = false;
-  });
-})();
-</script>
-{% endif %}
 {% endblock %}

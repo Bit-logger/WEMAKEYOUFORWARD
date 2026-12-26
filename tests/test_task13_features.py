@@ -72,7 +72,8 @@ class Task13FeaturesTest(unittest.TestCase):
     def test_excel_parse_api_endpoint(self):
         """Verify POST /api/employer/jobs/parse-excel endpoint parses multipart file."""
         with self.client.session_transaction() as sess:
-            sess["employer_id"] = 1
+            sess.update(employer_id=1, _csrf="tok")
+        self.client.environ_base["HTTP_X_CSRF_TOKEN"] = "tok"
 
         buf = excel_service.generate_job_template()
         res = self.client.post(

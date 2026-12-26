@@ -21,7 +21,7 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label class="flex items-start gap-3 text-sm text-ink/70 mt-3">
         <input type="checkbox" name="email_notifications" {% if email_on %}checked{% endif %} class="mt-1">
-        <span>{% if role == 'seeker' %}Email me about new messages, changes to my applications and my job alerts.{% else %}Email me about new applicants and new messages.{% endif %}
+        <span>{% if role == 'seeker' %}Email me about new messages, changes to my applications and my job alerts.{% else %}Email me about new applicants, new messages and changes to my jobs.{% endif %}
           <span class="block text-xs text-ink/50 mt-0.5">You always see these in JOBFLEX under the bell. Emails about your password are always sent.</span></span>
       </label>
       <button type="submit" class="btn btn-primary btn-sm mt-4">Save</button>
@@ -41,43 +41,86 @@
     </div>
   </section>
 
-  <section class="card p-6" aria-labelledby="set-delete">
-    <h2 id="set-delete" class="font-display font-semibold text-navy mb-1">Delete account</h2>
-    <p class="text-sm text-ink/60">{% if role == 'seeker' %}This removes your profile, resume, applications and messages.{% else %}This removes your company profile, your jobs, their applicants, your messages and your invoices.{% endif %} It cannot be undone.</p>
-    <button type="button" class="btn btn-outline btn-sm mt-4 text-rose" onclick="openModal('delete-modal')">Delete my account</button>
-  </section>
+  <details class="card p-6" id="delete-options">
+    <summary class="font-display font-semibold text-navy cursor-pointer">Delete options</summary>
+    {% if role == 'employer' %}
+    <div class="mt-5" aria-labelledby="set-delete-job">
+      <h2 id="set-delete-job" class="font-display font-semibold text-navy mb-1">Delete a job post</h2>
+      {% if jobs %}
+      <p class="text-sm text-ink/60">This removes the job and its applications. The money you paid for it is not returned.</p>
+      <div class="flex flex-wrap items-center gap-2 mt-3">
+        <select id="delete-job" aria-labelledby="set-delete-job" class="text-sm border border-grey-line rounded-xl px-3 py-2 w-full">
+          <option value="">Choose a job</option>
+          {% for j in jobs %}<option value="{{ j.id }}">{{ j.title }} ({{ {'Approved': 'Live', 'Expired': 'Ended'}.get(j.status, j.status) }}, {{ j.applications_count }} applicant{{ '' if j.applications_count == 1 else 's' }})</option>{% endfor %}
+        </select>
+        <button type="button" class="btn btn-outline btn-sm text-rose" id="ask-delete-job">Delete this job</button>
+      </div>
+      {% else %}
+      <p class="text-sm text-ink/60">You have no job posts.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+    <div class="mt-5 pt-5 border-t border-grey-line">
+      <h2 class="font-display font-semibold text-navy mb-1">Delete account</h2>
+      <p class="text-sm text-ink/60">{% if role == 'seeker' %}This removes your profile, resume, applications and messages.{% else %}This removes your company profile, your jobs, their applicants, your messages and your invoices.{% endif %} It cannot be undone.</p>
+      <button type="button" class="btn btn-outline btn-sm mt-4 text-rose" id="ask-delete-account">Delete my account</button>
+    </div>
+  </details>
 </div>
 
 <div class="nx-overlay" id="delete-modal-overlay" onclick="closeModal('delete-modal')"></div>
 <div class="nx-modal card p-0" id="delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-title">
-  <div class="p-6">
-    <h3 id="delete-title" class="font-display font-semibold text-lg text-navy">Delete your account?</h3>
-    <p class="text-sm text-ink/60 mt-2">Everything listed on this page is deleted for good. We can't bring it back.</p>
+  <form class="p-6" id="delete-form" autocomplete="off">
+    <h3 id="delete-title" class="font-display font-semibold text-lg text-navy"></h3>
+    <p class="text-sm text-ink/60 mt-2">This is deleted for good. We can't bring it back.</p>
+    <label for="delete-word" class="text-sm font-medium text-navy block mt-4 mb-1.5">Type DELETE to confirm</label>
+    <input id="delete-word" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5" autocapitalize="characters" spellcheck="false">
     <p id="delete-error" class="text-sm text-rose mt-3" role="alert" hidden></p>
     <div class="flex justify-end gap-2 mt-6">
-      <button type="button" class="btn btn-outline" onclick="closeModal('delete-modal')">Keep my account</button>
-      <button type="button" class="btn btn-danger" id="delete-confirm" data-url="/api/{{ role }}/delete-account">Yes, delete it</button>
+      <button type="button" class="btn btn-outline" onclick="closeModal('delete-modal')">Cancel</button>
+      <button type="submit" class="btn btn-danger" id="delete-confirm" disabled>Delete for good</button>
     </div>
-  </div>
+  </form>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-document.getElementById('delete-confirm').addEventListener('click', async (e) => {
-  const btn = e.currentTarget, error = document.getElementById('delete-error');
-  btn.disabled = true;
-  error.hidden = true;
-  try {
-    const res = await fetch(btn.dataset.url, { method: 'POST', headers: { 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content } });
-    const result = await res.json();
-    if (result.ok) { window.location.href = result.redirect || '/'; return; }
-    error.textContent = result.error || 'Your account could not be deleted. Please try again.';
-  } catch (err) {
-    error.textContent = 'No connection. Please try again.';
+(function () {
+  const byId = (id) => document.getElementById(id);
+  const word = byId('delete-word'), button = byId('delete-confirm'), error = byId('delete-error');
+  let url = '';
+  function ask(title, address) {
+    url = address;
+    byId('delete-title').textContent = title;
+    word.value = ''; button.disabled = true; error.hidden = true;
+    openModal('delete-modal');
+    word.focus();
   }
-  error.hidden = false;
-  btn.disabled = false;
-});
+  word.addEventListener('input', () => { button.disabled = word.value.trim() !== 'DELETE'; });
+  byId('ask-delete-account').addEventListener('click', () => ask('Delete your account?', '/api/{{ role }}/delete-account'));
+  byId('ask-delete-job')?.addEventListener('click', () => {
+    const job = byId('delete-job');
+    if (!job.value) { job.focus(); showToast('Choose a job first.', { icon: 'alert-circle' }); return; }
+    ask(`Delete “${job.selectedOptions[0].textContent}”?`, `/api/employer/jobs/${job.value}/delete`);
+  });
+  byId('delete-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    button.disabled = true;
+    error.hidden = true;
+    try {
+      const res = await fetch(url, {
+        method: 'POST', body: JSON.stringify({ confirm: word.value.trim() }),
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content } });
+      const result = await res.json();
+      if (result.ok) { if (result.redirect) window.location.href = result.redirect; else window.location.reload(); return; }
+      error.textContent = result.error || 'This could not be deleted. Please try again.';
+    } catch (err) {
+      error.textContent = 'No connection. Please try again.';
+    }
+    error.hidden = false;
+    button.disabled = false;
+  });
+})();
 </script>
 {% endblock %}

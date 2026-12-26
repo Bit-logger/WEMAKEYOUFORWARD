@@ -26,7 +26,7 @@
       <div class="space-y-4">
         <div>
           <label class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Target Job Role</label>
-          <input type="text" id="target-role" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-cream/35 outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all" placeholder="e.g. Registered Nurse, Data Analyst" value="{{ profile.headline or '' }}">
+          <input type="text" id="target-role" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-cream/35 outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all" placeholder="e.g. Registered Nurse, Data Analyst" value="{{ fit.role }}">
         </div>
 
         <div>
@@ -37,7 +37,7 @@
             </button>
           </div>
           <div id="drop-zone" class="border-2 border-dashed border-cyan-400/40 hover:border-cyan-400 rounded-2xl p-6 text-center cursor-pointer transition-colors bg-[#060D24]/60">
-            <input type="file" id="resume-file" accept=".pdf,.docx,.txt" class="hidden">
+            <input type="file" id="resume-file" aria-label="Resume file (PDF, Word or text)" accept=".pdf,.docx,.txt" class="hidden">
             <span class="w-12 h-12 mx-auto mb-2 rounded-2xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center text-2xl">📄</span>
             <p id="file-name-label" class="text-sm font-semibold text-white">Click or drag & drop your resume file</p>
             <p class="text-xs text-cream/50 mt-1">Supported formats: PDF, DOCX, TXT (up to 5MB)</p>
@@ -85,6 +85,13 @@
             <span>💡</span> What to improve
           </p>
           <ul id="weightage-list" class="space-y-1.5 text-xs text-cream/80"></ul>
+        </div>
+
+        <!-- Skills of the target role -->
+        <div id="role-section" class="space-y-2 hidden">
+          <p class="text-xs font-bold uppercase tracking-wider text-cyan-300" id="role-title"></p>
+          <div id="role-list" class="flex flex-wrap gap-1.5"></div>
+          <p class="text-xs text-cream/70">✓ is in your resume. Add the others only if they are true for you.</p>
         </div>
 
         <!-- Missing Keywords -->
@@ -186,9 +193,29 @@
       </fieldset>
 
       <div class="nx-field mt-6">
+        <label class="nx-label" for="resume-role">Role you are applying for</label>
+        <input class="nx-input" id="resume-role" name="target_role" maxlength="120" value="{{ fit.role }}" placeholder="e.g. Python Developer">
+        <p class="nx-hint">Shown at the top of your resume. Save to update the skills below.</p>
+      </div>
+      {% if fit.have or fit.missing %}
+      <div class="mt-4" id="role-fit">
+        {% if fit.have %}
+        <p class="text-xs font-semibold text-navy mb-1.5">Often asked for in {{ fit.role }} jobs, and in your profile</p>
+        <p class="flex flex-wrap gap-1.5">{% for s in fit.have %}<span class="chip chip-mint">{{ s }}</span>{% endfor %}</p>
+        {% endif %}
+        {% if fit.missing %}
+        <p class="text-xs font-semibold text-navy mt-3 mb-1.5">Often asked for, but not in your profile</p>
+        <p class="flex flex-wrap gap-1.5">{% for s in fit.missing %}<span class="chip chip-grey">{{ s }}</span>{% endfor %}</p>
+        <p class="nx-hint">Only if you really have one of these: <a class="auth-link" href="{{ url_for('seeker.profile', edit='skills') }}">add it to your skills</a>.</p>
+        {% endif %}
+      </div>
+      {% elif fit.role %}<p class="nx-hint mt-2">We have no list of usual skills for this role. Check the job ad for them.</p>{% endif %}
+
+      <div class="nx-field mt-6">
         <label class="nx-label" for="summary">Professional summary</label>
         <textarea class="nx-input nx-textarea" id="summary" name="summary" rows="6" maxlength="600" placeholder="Two or three sentences on who you are, what you do best and the kind of role you want.">{{ current.summary }}</textarea>
         <p class="nx-hint"><span id="summary-count">{{ current.summary|length }}</span>/600 · at least 40 characters</p>
+        {% if fit.starter %}<button type="button" class="btn btn-soft btn-sm mt-2" id="btn-starter" data-text="{{ fit.starter }}">Write a first version from my profile</button>{% endif %}
       </div>
 
       <div class="mt-5">
@@ -220,7 +247,7 @@
       <article id="resume-sheet" class="resume-paper tpl-{{ current.template }}" aria-label="Resume preview">
         <header class="r-head">
           <h1 id="r-full-name">{{ row.full_name }}</h1>
-          <p id="r-headline" class="r-sub" style="font-size:0.95rem">{{ profile.headline or '' }}</p>
+          <p id="r-headline" class="r-sub" style="font-size:0.95rem">{{ fit.role }}</p>
           <p class="r-sub mt-1">{{ [row.email, profile.phone, profile.location]|select|join('  ·  ') }}</p>
         </header>
 
@@ -246,9 +273,12 @@
         {% endif %}
 
         <h2>Skills</h2>
-        <p id="r-skills">
-          {% for s in profile.skills %}<span class="r-chip">{{ s }}</span>{% endfor %}
-        </p>
+        {% if fit.key_skills %}
+        <p class="r-sub">{{ fit.role }}</p>
+        <p id="r-key-skills">{% for s in fit.key_skills %}<span class="r-chip">{{ s }}</span> {% endfor %}</p>
+        {% if fit.other_skills %}<p class="r-sub">Other</p>{% endif %}
+        {% endif %}
+        <p id="r-skills">{% for s in fit.other_skills %}<span class="r-chip">{{ s }}</span> {% endfor %}</p>
 
         {% if profile.linkedin or profile.portfolio %}
         <h2>Links</h2>
@@ -272,6 +302,15 @@
     document.getElementById('summary-count').textContent = summaryInput.value.length;
     summaryOut.textContent = summaryInput.value.trim() || 'Your professional summary will appear here.';
     summaryOut.classList.toggle('r-sub', !summaryInput.value.trim());
+  });
+  document.getElementById('resume-role').addEventListener('input', (e) => {
+    document.getElementById('r-headline').textContent = e.target.value.trim();
+  });
+  document.getElementById('btn-starter')?.addEventListener('click', (e) => {
+    if (summaryInput.value.trim() && !confirm('Replace your current summary?')) return;
+    summaryInput.value = e.currentTarget.dataset.text;
+    summaryInput.dispatchEvent(new Event('input'));
+    summaryInput.focus();
   });
   document.querySelectorAll('input[name="template"]').forEach((radio) => radio.addEventListener('change', () => {
     sheet.className = sheet.className.replace(/tpl-\w+/, 'tpl-' + radio.value);
@@ -356,6 +395,11 @@
     document.getElementById('weightage-list').innerHTML = points.map((pt) =>
       `<li class="flex items-start gap-2 bg-white/5 p-2 rounded-lg"><span class="text-amber-400 font-bold shrink-0">▸</span><span>${esc(pt)}</span></li>`).join('');
     document.getElementById('weightage-section').classList.toggle('hidden', !points.length);
+    const asked = [...report.role_have.map((s) => [s, true]), ...report.role_missing.map((s) => [s, false])];
+    document.getElementById('role-title').textContent = `Skills asked for in ${report.role} jobs: ${report.role_have.length} of ${asked.length}`;
+    document.getElementById('role-list').innerHTML = asked.map(([s, found]) =>
+      `<span class="chip ${found ? 'chip-mint' : 'chip-grey'}">${found ? '✓ ' : ''}${esc(s)}<span class="sr-only">${found ? ' (in your resume)' : ' (not in your resume)'}</span></span>`).join('');
+    document.getElementById('role-section').classList.toggle('hidden', !asked.length);
     const words = report.missing_keywords || [];
     document.getElementById('keywords-list').innerHTML = words.map((kw) =>
       `<span class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-cyan-950/70 border border-cyan-400/30 text-cyan-200">${esc(kw)}</span>`).join('');
@@ -405,7 +449,8 @@
       summaryInput.value = improved.professional_summary;
       summaryInput.dispatchEvent(new Event('input'));
     }
-    document.getElementById('r-skills').innerHTML = data.skills.map((s) => `<span class="r-chip">${esc(s)}</span>`).join(' ');
+    const key = [...document.querySelectorAll('#r-key-skills .r-chip')].map((el) => el.textContent);
+    document.getElementById('r-skills').innerHTML = data.skills.filter((s) => !key.includes(s)).map((s) => `<span class="r-chip">${esc(s)}</span>`).join(' ');
     say('Saved to your resume and profile.', 'check-circle-2');
   });
 

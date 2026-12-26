@@ -18,6 +18,21 @@
 <script src="{{ url_for('static', filename='js/vendor/lucide-0.468.0.min.js') }}"></script>
 
 <meta name="csrf-token" content="{{ csrf_token() }}">
+<script nonce="{{ csp_nonce() }}">
+// Every change sent to our own API carries this page's form token; the server refuses it otherwise.
+// It is here and not in app.js because browsers may reuse an old app.js for an hour after a release.
+(function () {
+  const send = window.fetch.bind(window);
+  window.fetch = function (url, opts) {
+    if (typeof url === 'string' && url.startsWith('/api/') && opts && !/^(GET|HEAD)?$/i.test(opts.method || '')) {
+      const headers = new Headers(opts.headers);
+      headers.set('X-CSRF-Token', document.querySelector('meta[name="csrf-token"]').content);
+      opts = Object.assign({}, opts, { headers });
+    }
+    return send(url, opts);
+  };
+})();
+</script>
 {% block head %}{% endblock %}
 {# Built by tools/css (docs/FRONTEND_ASSETS.md). Keep it last: its utility classes must win over the files above. #}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css') }}">
@@ -122,6 +137,7 @@
   <nav class="space-y-1">
     {{ side_link(url_for('employer_dashboard'), 'layout-dashboard', 'Overview', ep == 'employer_dashboard') }}
     {{ side_link(url_for('post_job'), 'square-plus', 'Post a Job', ep in ('post_job', 'checkout')) }}
+    {{ side_link(url_for('cart'), 'shopping-cart', 'Cart', ep == 'cart', cart_count or None) }}
     {{ side_link(url_for('employer_dashboard') ~ '#my-jobs', 'briefcase', 'My Job Listings') }}
     {{ side_link(url_for('applicants'), 'users-round', 'Applicants', ep == 'applicants') }}
     {{ side_link(url_for('inbox.messages', role='employer'), 'message-square-text', 'Messages', ep in ('inbox.messages', 'inbox.conversation'), unread.messages or None) }}
@@ -169,7 +185,7 @@
 
   <form action="{{ url_for('jobs') }}" method="get" class="nx-top-search hidden md:flex" role="search">
     <i data-lucide="search" class="w-4 h-4 text-cream/40 shrink-0"></i>
-    <input type="search" name="q" placeholder="Search jobs, companies, or skills…" aria-label="Search jobs" class="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-cream/40">
+    <input type="search" name="q" placeholder="Search by job title, like Java Developer" aria-label="Search jobs" class="flex-1 bg-transparent outline-none text-sm text-white placeholder:text-cream/40">
     <kbd class="hidden xl:inline-flex text-[10px] text-cream/40 border border-white/10 rounded-md px-1.5 py-0.5">Enter</kbd>
   </form>
 

@@ -59,6 +59,28 @@ def validate_email(email):
     return None
 
 
+# Employers sign up and post jobs with their company's own address. These belong to anybody.
+_FREE_MAIL_NAMES = {"gmail", "googlemail", "outlook", "hotmail", "yahoo", "ymail", "rocketmail", "rediffmail", "yandex", "gmx"}
+_FREE_MAIL_DOMAINS = {
+    "live.com", "live.com.au", "live.co.uk", "live.in", "msn.com", "icloud.com", "me.com", "mac.com", "aol.com",
+    "proton.me", "protonmail.com", "pm.me", "zohomail.com", "zohomail.in", "mail.com", "tutanota.com", "tuta.io",
+    "fastmail.com", "hey.com", "inbox.com", "web.de", "mail.ru", "qq.com", "163.com", "126.com",
+    "bigpond.com", "bigpond.net.au", "optusnet.com.au", "tpg.com.au", "iinet.net.au",
+    "mailinator.com", "guerrillamail.com", "10minutemail.com", "yopmail.com", "temp-mail.org",
+}
+COMPANY_EMAIL_ERROR = ("Use your company email address, like you@yourcompany.com. Personal addresses such as Gmail, "
+                       "Outlook or Yahoo can't be used for an employer account.")
+
+
+def is_company_email(email):
+    domain = normalise_email(email).rpartition("@")[2]
+    return bool(domain) and domain not in _FREE_MAIL_DOMAINS and domain.split(".")[0] not in _FREE_MAIL_NAMES
+
+
+def validate_company_email(email):
+    return validate_email(email) or (None if is_company_email(email) else COMPANY_EMAIL_ERROR)
+
+
 def validate_new_password(password):
     if not password:
         return "Create a password."
@@ -73,7 +95,12 @@ def validate_new_password(password):
 
 def clean_text(value, max_len):
     """Trim and collapse internal whitespace."""
-    return re.sub(r"\s+", " ", (value or "").strip())[:max_len]
+    return re.sub(r"\s+", " ", (value if isinstance(value, str) else "").strip())[:max_len]
+
+
+def text(body, key):
+    """The text sent under `key`. Anything that is not text (a number, a list, nothing) counts as empty."""
+    return body[key] if isinstance(body.get(key), str) else ""
 
 
 def digits_only(value):

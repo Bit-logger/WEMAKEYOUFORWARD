@@ -3,7 +3,7 @@
 {% block title %}Notifications — JOBFLEX{% endblock %}
 
 {% block content %}
-{% set icons = {'application': 'user-plus', 'stage': 'file-check-2', 'alert': 'bell-ring'} %}
+{% set icons = {'application': 'user-plus', 'stage': 'file-check-2', 'alert': 'bell-ring', 'job': 'shield-check', 'ending': 'hourglass', 'ended': 'calendar-x', 'admin': 'megaphone'} %}
 <div class="max-w-3xl mx-auto px-4 md:px-8 py-8 md:py-10">
   {{ page_head('bell', 'Notifications', 'What happened since you were last here.') }}
   {% if rows %}
@@ -29,7 +29,7 @@
     <p class="text-sm text-ink/60 mt-1 max-w-sm mx-auto">News about your applications and your job alerts appears here.</p>
     <a href="{{ url_for('seeker.alerts') }}" class="btn btn-primary btn-sm mt-4">Set up a job alert</a>
     {% else %}
-    <p class="text-sm text-ink/60 mt-1 max-w-sm mx-auto">You will see here when someone applies for one of your jobs.</p>
+    <p class="text-sm text-ink/60 mt-1 max-w-sm mx-auto">You will see here when someone applies for one of your jobs, and when a job is about to end or has ended.</p>
     {% endif %}
   </div>
   {% endif %}

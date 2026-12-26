@@ -32,7 +32,7 @@ SCHEMA = {
                             no_experience=False, skills=[], interests=[], pref_job_type="", pref_work_mode="",
                             pref_location="", work_rights="", linkedin="", portfolio="", updated_at=NOW,
                             visible_to_employers=True),
-    "seeker_resumes": dict(seeker_id=None, template="modern", summary="", updated_at=NOW),
+    "seeker_resumes": dict(seeker_id=None, template="modern", summary="", target_role="", updated_at=NOW),
     "applications": dict(seeker_id=None, job_id=None, status="Applied", cover_note="", applied_at=NOW,
                          updated_at=NOW, stage="New", interview_at=None, interview_details=None, feedback=None),
     "saved_jobs": dict(seeker_id=None, job_id=None, saved_at=NOW),
@@ -60,8 +60,16 @@ SCHEMA = {
     "messages": dict(application_id=None, sender=None, body=None, created_at=NOW),
     "notifications": dict(seeker_id=None, employer_id=None, application_id=None, kind=None, title=None, body="",
                           link="", read_at=None, created_at=NOW),
+    # migration_010
+    "seeker_basic": dict(seeker_id=None, headline="", phone="", location="", no_experience=False, updated_at=NOW),
+    "seeker_education": dict(seeker_id=None, position=None, qualification="", institution="", year=""),
+    "seeker_experience": dict(seeker_id=None, position=None, title="", company="", started="", ended="", description=""),
+    "seeker_skills": dict(seeker_id=None, skills=[], interests=[], updated_at=NOW),
+    "seeker_preferences": dict(seeker_id=None, pref_job_type="", pref_work_mode="", pref_location="", work_rights="",
+                               linkedin="", portfolio="", visible_to_employers=False, updated_at=NOW),
 }
 MIGRATION_007 = {"seeker_cvs", "login_failures", "seeker_interview_plans"}
+MIGRATION_009 = {"seeker_basic", "seeker_education", "seeker_experience", "seeker_skills", "seeker_preferences"}
 MIGRATION_008 = {"saved_searches", "messages", "notifications"}
 MIGRATION_008_COLUMNS = {("jobs", "published_at"), ("applications", "interview_at"), ("applications", "interview_details"),
                          ("applications", "feedback"), ("seekers", "email_notifications"),
@@ -69,7 +77,9 @@ MIGRATION_008_COLUMNS = {("jobs", "published_at"), ("applications", "interview_a
                          ("admin_reports", "reporter_id")}
 PRIMARY_KEY = {"companies": ("employer_id",), "seeker_profiles": ("seeker_id",), "seeker_resumes": ("seeker_id",),
                "saved_jobs": ("seeker_id", "job_id"), "app_settings": ("key",), "seeker_cvs": ("seeker_id",),
-               "seeker_interview_plans": ("seeker_id",)}
+               "seeker_interview_plans": ("seeker_id",), "seeker_basic": ("seeker_id",),
+               "seeker_education": ("seeker_id", "position"), "seeker_experience": ("seeker_id", "position"),
+               "seeker_skills": ("seeker_id",), "seeker_preferences": ("seeker_id",)}
 UNIQUE = {"employers": [("email",), ("google_sub",)], "seekers": [("email",), ("google_sub",)],
           "applications": [("seeker_id", "job_id")], "payments": [("stripe_session_id",)],
           "admin_reports": [("job_id", "reporter_id")]}
@@ -79,7 +89,8 @@ CHECK = {("payments", "kind"): ("job_package", "seeker_premium"), ("messages", "
 # parent table -> [(child table, column)] removed together with the parent row
 CASCADE = {"seekers": [(t, "seeker_id") for t in ("seeker_profiles", "seeker_resumes", "applications", "saved_jobs",
                                                   "seeker_cvs", "seeker_interview_plans", "saved_searches",
-                                                  "notifications")],
+                                                  "notifications", "seeker_basic", "seeker_education",
+                                                  "seeker_experience", "seeker_skills", "seeker_preferences")],
            "employers": [(t, "employer_id") for t in ("companies", "jobs", "job_orders", "notifications")],
            "jobs": [(t, "job_id") for t in ("applications", "saved_jobs")],
            "applications": [(t, "application_id") for t in ("messages", "notifications")]}

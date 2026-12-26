@@ -1,10 +1,10 @@
 """Supabase-backed seeker accounts, profiles, resumes, applications and saved jobs."""
-import json
 import logging
 from datetime import datetime, timezone
 
 import cv_files
 import encryption as enc
+import profile_store
 from db import get_db
 
 log = logging.getLogger(__name__)
@@ -22,19 +22,7 @@ PROFILE_SECTIONS = [
     {"key": "experience", "label": "Work Experience", "weight": 20, "icon": "briefcase"},
     {"key": "additional", "label": "Additional Details", "weight": 10, "icon": "list-plus"},
 ]
-_JSON_COLS = ("education", "experience", "skills", "interests")
-_EMPTY_PROFILE = {
-    "headline": "", "phone": "", "location": "", "education": [], "experience": [], "skills": [],
-    "interests": [], "work_rights": "", "pref_job_type": "", "pref_work_mode": "", "pref_location": "",
-}
 _SEEKER_FIELDS = {"password_hash", "google_sub", "full_name"}
-_PROFILE_FIELDS = {
-    "headline", "phone", "location", "education", "experience", "no_experience", "skills", "interests",
-    "pref_job_type", "pref_work_mode", "pref_location", "work_rights", "linkedin", "portfolio",
-    "visible_to_employers",
-}
-
-
 # ------------------------------------------------------------- helpers --
 def _now():
     return datetime.now(timezone.utc).isoformat()
@@ -51,19 +39,6 @@ def _one(table, **filters):
     except Exception as exc:
         log.warning("Supabase query on %s failed: %s", table, exc)
         return None
-
-
-def _decode_json_cols(profile):
-    """List columns may come back as JSON text; normalise them to lists in place."""
-    for col in _JSON_COLS:
-        val = profile.get(col, [])
-        if isinstance(val, str):
-            try:
-                val = json.loads(val or "[]")
-            except ValueError:
-                val = []
-        profile[col] = val or []
-    return profile
 
 
 def _initials(parts, fallback):
@@ -89,7 +64,7 @@ def create_seeker(email, full_name="", password_hash=None, google_sub=None, is_d
         "google_sub": google_sub, "is_demo": bool(is_demo),
     })).execute().data[0]
     seeker_id = row["id"]
-    get_db().table("seeker_profiles").upsert({"seeker_id": seeker_id}, on_conflict="seeker_id").execute()
+    profile_store.create(seeker_id)
     return seeker_id
 
 
@@ -128,14 +103,11 @@ def delete_seeker_account(seeker_id):
 # ------------------------------------------------------------- profile --
 def get_profile(seeker_id):
     try:
-        row = _one("seeker_profiles", seeker_id=seeker_id)
-        if row is None:
-            get_db().table("seeker_profiles").upsert({"seeker_id": seeker_id}, on_conflict="seeker_id").execute()
-            row = _one("seeker_profiles", seeker_id=seeker_id)
+        row = profile_store.load([seeker_id]).get(seeker_id)
     except Exception as exc:
         log.warning("get_profile db error for %s: %s", seeker_id, exc)
         row = None
-    profile = _decode_json_cols(dict(row or {"seeker_id": seeker_id, **_EMPTY_PROFILE}))
+    profile = {**profile_store.empty(seeker_id), **(row or {})}
     profile["no_experience"] = bool(profile.get("no_experience"))
     profile["visible_to_employers"] = is_visible(profile)
     return profile
@@ -148,29 +120,12 @@ def is_visible(profile):
 
 
 def save_profile_fields(seeker_id, **fields):
-    values = {k: v for k, v in fields.items() if k in _PROFILE_FIELDS}
-    for key in _JSON_COLS:
-        if key in values and isinstance(values[key], str):
-            try:
-                values[key] = json.loads(values[key])
-            except ValueError:
-                values[key] = []
+    values = {k: v for k, v in fields.items() if k in profile_store.FIELDS}
     for key in ("no_experience", "visible_to_employers"):
         if key in values:
             values[key] = bool(values[key])
-    if not values:
-        return
-    values["updated_at"] = _now()
-    values = enc.encrypt_row("seeker_profiles", values)
-    table = get_db().table("seeker_profiles")
-    try:
-        table.update(values).eq("seeker_id", seeker_id).execute()
-    except Exception as exc:
-        # Column missing until migration_004 has been run -> save everything else.
-        if "visible_to_employers" not in values or "visible_to_employers" not in str(exc):
-            raise
-        values.pop("visible_to_employers")
-        get_db().table("seeker_profiles").update(values).eq("seeker_id", seeker_id).execute()
+    if values:
+        profile_store.save(seeker_id, values)
 
 
 def profile_completion(seeker, profile):
@@ -192,10 +147,17 @@ def get_resume(seeker_id):
     return _one("seeker_resumes", seeker_id=seeker_id)
 
 
-def save_resume(seeker_id, template, summary):
-    get_db().table("seeker_resumes").upsert(enc.encrypt_row("seeker_resumes", {
+def save_resume(seeker_id, template, summary, target_role=None):
+    """target_role None keeps the saved one."""
+    values = enc.encrypt_row("seeker_resumes", {
         "seeker_id": seeker_id, "template": template, "summary": summary, "updated_at": _now(),
-    }), on_conflict="seeker_id").execute()
+        **({} if target_role is None else {"target_role": target_role})})
+    try:
+        get_db().table("seeker_resumes").upsert(values, on_conflict="seeker_id").execute()
+    except Exception as exc:                # column missing until migration_010 has been run: save everything else
+        if "target_role" not in str(exc) or not values.pop("target_role", None):
+            raise
+        get_db().table("seeker_resumes").upsert(values, on_conflict="seeker_id").execute()
 
 
 def reset_resume(seeker_id):
@@ -317,19 +279,15 @@ def search_candidates(keyword="", location="", limit=12, offset=0):
     are returned and no contact details are exposed (email / phone stay private)."""
     import geo
     try:
-        rows = get_db().table("seeker_profiles").select("*").eq("visible_to_employers", True) \
-            .order("updated_at", desc=True).limit(1000).execute().data or []
+        rows = profile_store.visible()
     except Exception as exc:
         log.warning("candidate search failed: %s", exc)
         return [], 0
 
     words = [w for w in (keyword or "").lower().replace(",", " ").split() if w]
     hits = []
-    for r in rows:
-        if not is_visible(r):
-            continue
-        p = _decode_json_cols(enc.decrypt_row("seeker_profiles", r))
-        if not (p.get("headline") or p["skills"]):
+    for p in rows:
+        if not is_visible(p) or not (p.get("headline") or p["skills"]):
             continue  # empty profiles are not useful to employers
         if location and not geo.location_matches(
                 location, (p.get("location") or "") + ", " + (p.get("pref_location") or "")):
@@ -345,6 +303,10 @@ def search_candidates(keyword="", location="", limit=12, offset=0):
     if not page:
         return [], total
     ids = [p["seeker_id"] for p in page]
+    try:
+        roles = profile_store.load(ids)     # with the work experience, which the search itself does not need
+    except Exception:
+        roles = {}
     try:  # only the name is shown, so never load password hashes or contact details
         rows = get_db().table("seekers").select("id,full_name").in_("id", ids).execute().data or []
         names = {s["id"]: enc.decrypt_row("seekers", s) for s in rows}
@@ -360,7 +322,7 @@ def search_candidates(keyword="", location="", limit=12, offset=0):
             "headline": p.get("headline") or "", "location": p.get("location") or "",
             "skills": [str(x) for x in p["skills"]][:8], "work_rights": p.get("work_rights") or "",
             "pref_work_mode": p.get("pref_work_mode") or "", "pref_job_type": p.get("pref_job_type") or "",
-            "experience_count": len(p["experience"]), "no_experience": bool(p.get("no_experience")),
+            "experience_count": len(roles.get(p["seeker_id"], p).get("experience") or []), "no_experience": bool(p.get("no_experience")),
             "updated": (p.get("updated_at") or "")[:10],
         })
     return out, total

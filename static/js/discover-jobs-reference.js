@@ -10,37 +10,26 @@
   const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const fmt = value => Number(value || 0).toLocaleString('en-AU');
   const postedLabel = days => Number(days) <= 0 ? 'Today' : Number(days) === 1 ? '1 day ago' : Number(days) < 7 ? `${days} days ago` : Number(days) < 14 ? '1 week ago' : `${Math.floor(Number(days) / 7)} weeks ago`;
-  /* ---- search helpers: every typed word must match (title / company / skills / industry / place) ---- */
-  const norm = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9+#.\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+  const TYPING_PAUSE = 300;                 // search once, this many ms after the last key
+  /* ---- search by role name: the same rules as the job alerts (title_matches in job_alerts.py) ---- */
+  const norm = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9+#.\s]/g, ' ').replace(/\s+/g, ' ').trim();
   const tokens = text => norm(text).split(' ').filter(Boolean);
   const SYNONYMS = opts.synonyms || {};     // the same list the job alerts use (job_alerts.py)
-  function haystack(job) {
-    return {
-      title: norm(job.title), company: norm(job.company),
-      tags: norm(Array.isArray(job.tags) ? job.tags.join(' ') : ''),
-      other: norm([job.industry, job.location, job.type, job.mode, job.experience].join(' '))
-    };
-  }
-  function tokenScore(h, tok) {
-    const alt = SYNONYMS[tok] ? norm(SYNONYMS[tok]) : '';
-    let best = 0;
-    [tok, alt].filter(Boolean).forEach((t, i) => {
-      const w = i ? 0.6 : 1;
-      if (h.title.split(' ').includes(t)) best = Math.max(best, 6 * w);
-      else if (h.title.includes(t)) best = Math.max(best, 4 * w);
-      if (h.tags.includes(t)) best = Math.max(best, 4 * w);
-      if (h.company.includes(t)) best = Math.max(best, 3 * w);
-      if (h.other.includes(t)) best = Math.max(best, 2 * w);
-    });
-    return best;
+  function tokenScore(title, tok, last) {
+    const words = title.split(' ');
+    if (words.includes(tok)) return 6;
+    if (last && words.some(w => w.startsWith(tok))) return 4;       // still typing: "java dev"
+    if (SYNONYMS[tok] && (' ' + title).includes(' ' + SYNONYMS[tok])) return 3;
+    return 0;
   }
   function relevance(job) {
     const toks = tokens(state.keyword);
     if (!toks.length) return 0;
-    const h = haystack(job);
+    const title = norm(job.title);
     let total = 0;
-    for (const tok of toks) { const sc = tokenScore(h, tok); if (!sc) return -1; total += sc; }
-    if (h.title.includes(toks.join(' '))) total += 5;   // exact phrase in the title
+    for (let i = 0; i < toks.length; i++) { const sc = tokenScore(title, toks[i], i === toks.length - 1); if (!sc) return -1; total += sc; }
+    if (title.includes(toks.join(' '))) total += 5;   // exact phrase in the title
+    if (title.startsWith(toks[0])) total += 2;        // the role starts with the first word
     return total;
   }
 
@@ -92,7 +81,7 @@
       <span class="nx-discover-job-logo" style="background:${logoColor};color:#fff" aria-hidden="true">${escapeHtml(job.company_initials)}</span>
       <div class="nx-discover-job-info">
         <div class="nx-discover-job-title-row"><a class="nx-discover-job-title" href="/jobs/${id}">${hl(job.title)}</a>${featured}${urgent}</div>
-        <div class="nx-discover-company">${hl(job.company)}</div>
+        <div class="nx-discover-company">${escapeHtml(job.company)}</div>
         <div class="nx-discover-tags">${tags}</div>
       </div>
       <div class="nx-discover-job-meta">
@@ -235,10 +224,10 @@
     });
     let typingTimer;
     ['filter-keyword','filter-location'].forEach(id => {
-      document.getElementById(id)?.addEventListener('input', () => { window.clearTimeout(typingTimer); typingTimer = window.setTimeout(() => { collectFields(); render(); }, 180); });
+      document.getElementById(id)?.addEventListener('input', () => { window.clearTimeout(typingTimer); typingTimer = window.setTimeout(() => { collectFields(); render(); }, TYPING_PAUSE); });
     });
     $('#filter-keyword')?.addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ''; collectFields(); render(); } });
-    globalQuery?.addEventListener('input', () => { window.clearTimeout(typingTimer); typingTimer = window.setTimeout(() => { $('#filter-keyword').value = globalQuery.value; collectFields(); render(); }, 180); });
+    globalQuery?.addEventListener('input', () => { window.clearTimeout(typingTimer); typingTimer = window.setTimeout(() => { $('#filter-keyword').value = globalQuery.value; collectFields(); render(); }, TYPING_PAUSE); });
     $('#discover-sort').addEventListener('change', () => { collectFields(); render(); });
     $$('[data-work-mode]').forEach(button => button.addEventListener('click', () => { const value = button.dataset.workMode; state.modes.has(value) ? state.modes.delete(value) : state.modes.add(value); render(); }));
     $$('[data-job-type]').forEach(button => button.addEventListener('click', () => { const value = button.dataset.jobType; state.types.has(value) ? state.types.delete(value) : state.types.add(value); render(); }));

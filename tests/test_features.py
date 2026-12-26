@@ -81,9 +81,9 @@ def test_message_checks(world, fake_db):
     talk(s, "seeker", a, "   ")
     talk(s, "seeker", a, "x" * 2001)
     assert not fake_db.rows["messages"]
-    for _ in range(25):
+    for _ in range(30):
         talk(s, "seeker", a, "again")
-    assert len(fake_db.rows["messages"]) == 20
+    assert len(fake_db.rows["messages"]) == 20        # the limit per minute; one conversation allows 25
 
 
 # --------------------------------------------------------------- stages --
@@ -181,8 +181,8 @@ def test_report_once_and_admin_sees_it(world, fake_db):
     before = len(fake_db.rows["admin_reports"])
     url, head = f"/api/jobs/{world['job']}/report", {"X-CSRF-Token": "tok"}
     assert seeker().post(url, json={"reason": "made up"}, headers=head).status_code == 400
-    for _ in range(2):
-        assert seeker().post(url, json={"reason": "It looks like a scam", "details": "asks for cash"}, headers=head).status_code == 200
+    for status in (201, 200):
+        assert seeker().post(url, json={"reason": "It looks like a scam", "details": "asks for cash"}, headers=head).status_code == status
     assert len(fake_db.rows["admin_reports"]) == before + 1
     assert client_for().post(url, json={"reason": "It looks like a scam"}, headers=head).status_code in (302, 401)
 

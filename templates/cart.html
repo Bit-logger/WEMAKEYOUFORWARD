@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "seeker/_macros.html" import page_head with context %}
+{% block title %}Cart — JOBFLEX{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto px-4 md:px-8 py-8 md:py-10">
+  {{ page_head('shopping-cart', 'Cart', 'Jobs you have not paid for yet. They stay here until you pay or remove them.') }}
+  {% if cancelled %}<p class="card p-4 mb-4 text-sm text-navy" role="status">The payment was stopped. You have not been charged, and your jobs are still here.</p>{% endif %}
+  {% if jobs %}
+  <form id="cart" class="card p-5 md:p-6" data-price="{{ price }}">
+    <ul class="space-y-3">
+      {% for j in jobs %}
+      <li class="flex items-start gap-3 flex-wrap" data-cart-row="{{ j.id }}">
+        <input type="checkbox" class="w-5 h-5 accent-indigo" name="job" value="{{ j.id }}" id="cart-{{ j.id }}" checked>
+        <label for="cart-{{ j.id }}" class="flex-1 min-w-0 break-words">
+          <span class="block text-sm font-semibold text-navy">{{ j.title }}</span>
+          <span class="block text-xs text-ink/60">{{ j.location }} · {{ j.type }} · A${{ price }}</span>
+        </label>
+        <span class="flex gap-2">
+          <a class="btn btn-soft btn-sm" href="{{ url_for('post_job', job=j.id) }}">Edit</a>
+          <button type="button" class="btn btn-ghost btn-sm text-rose" data-remove="{{ j.id }}" data-title="{{ j.title }}">Remove</button>
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="border-t border-grey-line mt-5 pt-4 flex items-center justify-between gap-3 flex-wrap">
+      <p class="text-sm text-navy" aria-live="polite">Total: <strong id="cart-total"></strong></p>
+      <button type="submit" class="btn btn-accent" id="cart-pay">{{ 'Pay and publish' if stripe_enabled else 'Publish' }}</button>
+    </div>
+    <p class="text-xs text-rose mt-3" id="cart-error" role="alert" hidden></p>
+  </form>
+  {% else %}
+  <div class="card p-10 text-center">
+    <i data-lucide="shopping-cart" class="w-8 h-8 mx-auto mb-3 text-grey"></i>
+    <p class="font-display font-semibold text-navy">Your cart is empty</p>
+    <a href="{{ url_for('post_job') }}" class="btn btn-primary btn-sm mt-4">Post a job</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if jobs %}
+<script>
+(function () {
+  const cart = document.getElementById('cart');
+  const pay = document.getElementById('cart-pay');
+  const error = document.getElementById('cart-error');
+  const chosen = () => [...cart.querySelectorAll('[name=job]:checked')].map((box) => Number(box.value));
+  const paint = () => {
+    const count = chosen().length;
+    document.getElementById('cart-total').textContent = `A$${(count * Number(cart.dataset.price)).toFixed(2)} AUD (${count} ${count === 1 ? 'job' : 'jobs'})`;
+    pay.disabled = !count;
+  };
+  const send = async (url, body) => {
+    error.hidden = true;
+    let data;
+    try {
+      const res = await fetch(url, {
+        method: 'POST', body: JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content },
+      });
+      data = await res.json();
+    } catch (err) { data = { error: 'Network error. Please try again.' }; }
+    if (!data.ok) { error.textContent = data.error || 'Something went wrong. Please try again.'; error.hidden = false; }
+    return data;
+  };
+  cart.addEventListener('change', paint);
+  cart.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    pay.disabled = true;
+    const data = await send('/api/payments/bulk-checkout', { job_ids: chosen() });
+    if (data.ok) location.assign(data.stripe ? data.url : '/dashboard/employer');
+    else paint();
+  });
+  cart.addEventListener('click', async (e) => {
+    const button = e.target.closest('[data-remove]');
+    if (!button || !confirm(`Remove "${button.dataset.title}" from your cart? The job text is deleted and cannot be restored.`)) return;
+    button.disabled = true;
+    const data = await send(`/api/employer/jobs/${button.dataset.remove}/delete`, { confirm: 'DELETE' });
+    if (data.ok) location.reload(); else button.disabled = false;
+  });
+  window.addEventListener('pageshow', paint);     // also when the Back button brings the page back from Stripe
+})();
+</script>
+{% endif %}
+{% endblock %}

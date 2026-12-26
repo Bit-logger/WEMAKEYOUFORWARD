@@ -123,7 +123,7 @@ class BulkParsingTests(unittest.TestCase):
         for title in ("Warehouse Lead", "Registered Nurse"):
             lines += [f"Job Title: {title}", "Job Description: Lead the night shift team.", "Location: Perth, WA",
                       "Industry: Logistics" if title.startswith("W") else "Industry: Healthcare",
-                      "Job Type: Full time", "Work Mode: Onsite", "Salary Min: $75,000", "Salary Max: 90k", "---"]
+                      "Job Type: Full time", "Work Mode: Onsite", "Experience Level: Entry level", "Salary Min: $75,000", "Salary Max: 90k", "---"]
         res = es.parse_upload("jobs.pdf", make_pdf(lines))
         self.assertTrue(res["ok"], res)
         self.assertEqual([j["title"] for j in res["valid_jobs"]], ["Warehouse Lead", "Registered Nurse"])
@@ -134,8 +134,8 @@ class BulkParsingTests(unittest.TestCase):
     def test_word_table(self):
         import zipfile
         from xml.sax.saxutils import escape
-        rows = [["Job Title", "Job Description", "Location", "Industry", "Job Type", "Work Mode", "Salary Min", "Salary Max"],
-                ["Chef", "Cook great food", "Hobart, TAS", "Retail", "Casual", "On-site", "60000", "70000"]]
+        rows = [["Job Title", "Job Description", "Location", "Industry", "Job Type", "Work Mode", "Experience Level", "Salary Min", "Salary Max"],
+                ["Chef", "Cook great food", "Hobart, TAS", "Retail", "Casual", "On-site", "1-3 years", "60000", "70000"]]
         cell = lambda t: f"<w:tc><w:p><w:r><w:t>{escape(t)}</w:t></w:r></w:p></w:tc>"
         table = "<w:tbl>" + "".join("<w:tr>" + "".join(cell(c) for c in r) + "</w:tr>" for r in rows) + "</w:tbl>"
         doc = ('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
@@ -268,7 +268,7 @@ class BulkRouteTests(unittest.TestCase):
     def test_bulk_upload_creates_unpaid_drafts_and_quotes_total(self):
         r = self.c.post("/api/employer/jobs/bulk-upload", json={"jobs": self._jobs(10)}, headers=self.h)
         body = r.get_json()
-        self.assertEqual(r.status_code, 200, body)
+        self.assertEqual(r.status_code, 201, body)
         self.assertEqual(body["created_count"], 10)
         self.assertEqual(body["total"], 290.0)
         self.assertTrue(all(row["status"] == "Draft" for row in self.db.store["jobs"]))
@@ -361,7 +361,8 @@ class AdminLoginTests(unittest.TestCase):
         for url in ("/admin", "/admin/login", "/administrator", "/api/admin/jobs/1/delete"):
             r = self.c.get(url) if not url.startswith("/api") else self.c.post(url)
             self.assertEqual(r.status_code, 404, url)
-        r = self.c.post("/api/demo-role", json={"role": "admin"})
+        token = {"X-CSRF-Token": self.c.get("/api/session").get_json()["csrf_token"]}
+        r = self.c.post("/api/demo-role", json={"role": "admin"}, headers=token)
         self.assertNotIn(self.mod.ADMIN_PATH, r.get_data(as_text=True))
         self.assertNotIn(self.mod.ADMIN_PATH, self.c.get("/").get_data(as_text=True))
 

@@ -99,6 +99,7 @@ document.querySelectorAll('[data-search-frequency]').forEach((el) => el.addEvent
   if (result) showToast(el.value === 'off' ? 'Alert is off. Your search is still saved.' : 'Alert saved.');
 }));
 document.querySelectorAll('[data-search-delete]').forEach((el) => el.addEventListener('click', async () => {
+  if (!confirm('Delete this saved search and its alerts?')) return;
   if (await seekerPost(`/api/seeker/searches/${el.dataset.searchDelete}/delete`)) window.location.reload();
 }));
 </script>

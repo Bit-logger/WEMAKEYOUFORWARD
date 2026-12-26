@@ -11,6 +11,7 @@ from flask import Blueprint, flash, jsonify, redirect, render_template, request,
 import cv_files
 import data
 import groq_service
+import role_skills
 import inbox
 import job_store
 import matching
@@ -24,6 +25,14 @@ api_bp = Blueprint("seeker_api", __name__)
 WORK_RIGHTS = ["Citizen", "Permanent resident", "Work visa (full work rights)",
                "Work visa (limited work rights)", "Student visa", "Other"]
 SECTION_KEYS = [s["key"] for s in store.PROFILE_SECTIONS]
+SECTION_FIELDS = {
+    "basic": ("full_name", "headline", "phone", "location"),
+    "education": ("education",),
+    "skills": ("skills", "interests"),
+    "experience": ("experience", "no_experience"),
+    "additional": ("pref_job_type", "pref_work_mode", "pref_location", "work_rights", "linkedin", "portfolio",
+                   "visible_to_employers"),
+}
 MAX_EDU, MAX_EXP = 5, 5
 
 
@@ -145,20 +154,43 @@ def profile():
     return _render_profile()
 
 
-@bp.post("/profile/<section>")
-@seeker_required
-def profile_save(section):
-    if section not in SECTION_KEYS:
-        return redirect(url_for("seeker.profile"))
-    row = current_seeker()
-    f = request.form
-    ctx_profile = store.get_profile(row["id"])
-    values = _profile_values(row, ctx_profile)
+def _t(value, limit):
+    """Clean text from a form or from JSON (where a value can be anything)."""
+    return v.clean_text(str(value) if isinstance(value, (str, int, float)) else "", limit)
+
+
+def _items(value, count):
+    return _csv_list(",".join(_t(x, 40) for x in value) if isinstance(value, list) else _t(value, 2000), count)
+
+
+def _rows(value):
+    return [r for r in value if isinstance(r, dict)] if isinstance(value, list) else []
+
+
+def form_payload(section, form):
+    """The fields of a profile form in the shape the API uses."""
+    if section == "education":
+        return {"education": [{"qualification": q, "institution": i, "year": y} for q, i, y in zip(
+            form.getlist("edu_qualification"), form.getlist("edu_institution"), form.getlist("edu_year"))]}
+    if section == "experience":
+        return {"no_experience": form.get("no_experience") == "1", "experience": [
+            {"title": t, "company": c, "start": s, "end": e, "description": d} for t, c, s, e, d in zip(
+                form.getlist("exp_title"), form.getlist("exp_company"), form.getlist("exp_start"),
+                form.getlist("exp_end"), form.getlist("exp_description"))]}
+    out = form.to_dict()
+    if section == "additional":
+        out["visible_to_employers"] = form.get("visible_to_employers") == "on"
+    return out
+
+
+def save_section(row, section, f):
+    """Check and save one profile section. Returns (values to show again, errors by field)."""
+    values = _profile_values(row, store.get_profile(row["id"]))
     errors, fields = {}, {}
 
     if section == "basic":
-        values.update(full_name=v.clean_text(f.get("full_name"), 80), headline=v.clean_text(f.get("headline"), 80),
-                      phone=v.clean_text(f.get("phone"), 20), location=v.clean_text(f.get("location"), 160))
+        values.update(full_name=_t(f.get("full_name"), 80), headline=_t(f.get("headline"), 80),
+                      phone=_t(f.get("phone"), 20), location=_t(f.get("location"), 160))
         if len(values["full_name"]) < 2:
             errors["full_name"] = "Enter your full name."
         if not values["headline"]:
@@ -171,39 +203,30 @@ def profile_save(section):
         fields = {k: values[k] for k in ("headline", "phone", "location")}
 
     elif section == "education":
-        rows = []
-        for q, i, y in zip(f.getlist("edu_qualification"), f.getlist("edu_institution"), f.getlist("edu_year")):
-            q, i, y = v.clean_text(q, 100), v.clean_text(i, 100), v.clean_text(y, 4)
-            if not (q or i or y):
-                continue
-            rows.append({"qualification": q, "institution": i, "year": y})
-        rows = rows[:MAX_EDU]
+        rows = [{"qualification": _t(r.get("qualification"), 100), "institution": _t(r.get("institution"), 100),
+                 "year": _t(r.get("year"), 4)} for r in _rows(f.get("education"))]
+        rows = [r for r in rows if any(r.values())][:MAX_EDU]
         values["education"] = rows
-        for n, r in enumerate(rows):
+        for r in rows:
             if not r["qualification"] or not r["institution"]:
                 errors["education"] = "Each entry needs a qualification and an institution."
-            elif r["year"] and not (r["year"].isdigit() and 1950 <= int(r["year"]) <= date.today().year + 6):
+            elif r["year"] and not (r["year"].isdecimal() and 1950 <= int(r["year"]) <= date.today().year + 6):
                 errors["education"] = "Use a 4-digit year, like 2024."
         fields = {"education": rows}
 
     elif section == "skills":
-        skills, interests = _csv_list(f.get("skills"), 30), _csv_list(f.get("interests"), 15)
+        skills, interests = _items(f.get("skills"), 30), _items(f.get("interests"), 15)
         values.update(skills=", ".join(skills), interests=", ".join(interests))
         if len(skills) < 3:
             errors["skills"] = "Add at least 3 skills, separated by commas."
         fields = {"skills": skills, "interests": interests}
 
     elif section == "experience":
-        rows = []
-        for t, c, s_, e, d in zip(f.getlist("exp_title"), f.getlist("exp_company"), f.getlist("exp_start"),
-                                  f.getlist("exp_end"), f.getlist("exp_description")):
-            t, c = v.clean_text(t, 100), v.clean_text(c, 100)
-            s_, e, d = v.clean_text(s_, 20), v.clean_text(e, 20), (d or "").strip()[:500]
-            if not (t or c or s_ or e or d):
-                continue
-            rows.append({"title": t, "company": c, "start": s_, "end": e, "description": d})
-        rows = rows[:MAX_EXP]
-        no_exp = f.get("no_experience") == "1"
+        rows = [{"title": _t(r.get("title"), 100), "company": _t(r.get("company"), 100), "start": _t(r.get("start"), 20),
+                 "end": _t(r.get("end"), 20), "description": str(r.get("description") or "").strip()[:500]}
+                for r in _rows(f.get("experience"))]
+        rows = [r for r in rows if any(r.values())][:MAX_EXP]
+        no_exp = f.get("no_experience") is True
         values.update(experience=rows, no_experience=no_exp)
         if any(not r["title"] or not r["company"] for r in rows):
             errors["experience"] = "Each role needs a job title and a company."
@@ -212,14 +235,14 @@ def profile_save(section):
         fields = {"experience": rows, "no_experience": no_exp and not rows}
 
     elif section == "additional":
-        jt, wm = f.get("pref_job_type", ""), f.get("pref_work_mode", "")
-        wr = f.get("work_rights", "")
+        jt, wm, wr = f.get("pref_job_type"), f.get("pref_work_mode"), f.get("work_rights")
+        visible = f.get("visible_to_employers")
         values.update(pref_job_type=jt if jt in data.JOB_TYPES else "",
                       pref_work_mode=wm if wm in data.WORK_MODES else "",
-                      pref_location=v.clean_text(f.get("pref_location"), 160),
+                      pref_location=_t(f.get("pref_location"), 160),
                       work_rights=wr if wr in WORK_RIGHTS else "",
-                      linkedin=v.clean_text(f.get("linkedin"), 200), portfolio=v.clean_text(f.get("portfolio"), 200),
-                      visible_to_employers=f.get("visible_to_employers") == "on")
+                      linkedin=_t(f.get("linkedin"), 200), portfolio=_t(f.get("portfolio"), 200),
+                      visible_to_employers=visible if isinstance(visible, bool) else values["visible_to_employers"])
         if not values["work_rights"]:
             errors["additional"] = "Choose your work rights."
         elif not (values["pref_job_type"] or values["pref_work_mode"] or values["pref_location"]):
@@ -230,11 +253,22 @@ def profile_save(section):
         fields = {k: values[k] for k in ("pref_job_type", "pref_work_mode", "pref_location", "work_rights",
                                          "linkedin", "portfolio", "visible_to_employers")}
 
+    if not errors:
+        if section == "basic":
+            store.update_seeker(row["id"], full_name=values["full_name"])
+        store.save_profile_fields(row["id"], **fields)
+    return values, errors
+
+
+@bp.post("/profile/<section>")
+@seeker_required
+def profile_save(section):
+    """The page itself saves through /api/seeker/profile/<section>; this works without JavaScript."""
+    if section not in SECTION_KEYS:
+        return render_template("404.html"), 404
+    values, errors = save_section(current_seeker(), section, form_payload(section, request.form))
     if errors:
         return _render_profile(values=values, errors=errors, open_section=section), 422
-    if section == "basic":
-        store.update_seeker(row["id"], full_name=values["full_name"])
-    store.save_profile_fields(row["id"], **fields)
     flash(f"{next(s['label'] for s in store.PROFILE_SECTIONS if s['key'] == section)} saved.", "success")
     return redirect(url_for("seeker.profile"))
 
@@ -263,6 +297,19 @@ def _saved_cv(seeker_id):
     return cv and {"file_name": cv["file_name"], "uploaded_label": store.format_date(cv["uploaded_at"])}
 
 
+def save_resume(seeker_id, f):
+    template = f.get("template")
+    if template not in [t["id"] for t in store.RESUME_TEMPLATES]:
+        template = "modern"
+    store.save_resume(seeker_id, template, _t(f.get("summary"), 600),
+                      _t(f.get("target_role"), 120) if "target_role" in f else None)
+
+
+def target_role(profile, saved):
+    """The role the resume is written for: the saved one, else the headline of the profile."""
+    return (saved or {}).get("target_role") or profile.get("headline") or ""
+
+
 @bp.route("/resume", methods=["GET", "POST"])
 @seeker_required
 def resume():
@@ -270,11 +317,7 @@ def resume():
     profile = store.get_profile(row["id"])
     existing = store.get_resume(row["id"])
     if request.method == "POST":
-        template = request.form.get("template", "modern")
-        if template not in {t["id"] for t in store.RESUME_TEMPLATES}:
-            template = "modern"
-        summary = v.clean_text(request.form.get("summary"), 600)
-        store.save_resume(row["id"], template, summary)
+        save_resume(row["id"], request.form)
         saved = store.get_resume(row["id"])
         status = store.resume_status(row, profile, saved)
         flash("Resume saved. It's now used for job matching." if status == "Completed"
@@ -282,7 +325,7 @@ def resume():
         return redirect(url_for("seeker.resume"))
     current = existing or {"template": "modern", "summary": "", "updated_at": ""}
     return render_template(
-        "seeker/resume.html", row=row, profile=profile, resume=existing, current=current, cv=_saved_cv(row["id"]),
+        "seeker/resume.html", fit=role_skills.for_profile(target_role(profile, existing), profile), row=row, profile=profile, resume=existing, current=current, cv=_saved_cv(row["id"]),
         templates=store.RESUME_TEMPLATES, status=store.resume_status(row, profile, existing),
         requirements=store.resume_requirements(row, profile, existing),
         updated_label=store.format_date(existing["updated_at"]) if existing else "")
@@ -355,7 +398,7 @@ def api_resume_analyze():
     profile = store.get_profile(row["id"])
     target_role = (target_role or profile.get("headline") or "")[:120]
 
-    report = groq_service.analyze_resume_ats(resume_text, target_role)
+    report = groq_service.analyze_resume_ats(resume_text, target_role, *role_skills.compare(target_role, resume_text))
     return jsonify({"ok": True, "report": report, "resume_text": resume_text})
 
 
@@ -403,8 +446,8 @@ def cv_download():
 @seeker_required
 def api_resume_optimize():
     data_payload = request.get_json(silent=True) or request.form
-    resume_text = (data_payload.get("resume_text") or "").strip()
-    target_role = (data_payload.get("target_role") or "").strip()
+    resume_text = v.text(data_payload, "resume_text").strip()
+    target_role = v.text(data_payload, "target_role").strip()
 
     if not resume_text:
         return jsonify({"ok": False, "error": "Resume text is required."}), 400
@@ -440,12 +483,12 @@ def api_resume_apply_to_profile():
 @seeker_required
 def api_interview_generate():
     data_payload = request.get_json(silent=True) or request.form
-    job_role = (data_payload.get("job_role") or "").strip()
-    job_description = (data_payload.get("job_description") or "").strip()
-    company_requirements = (data_payload.get("company_requirements") or "").strip()
+    job_role = v.text(data_payload, "job_role").strip()
+    job_description = v.text(data_payload, "job_description").strip()
+    company_requirements = v.text(data_payload, "company_requirements").strip()
     try:
         target_days = int(data_payload.get("target_days") or 7)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         target_days = 7
 
     if not job_role:
@@ -470,7 +513,7 @@ def api_interview_answer():
         quiz = day["diagnostic_quiz"][number]
         if number < 0 or not 0 <= chosen < len(quiz["options"]):
             raise IndexError
-    except (StopIteration, KeyError, TypeError, ValueError, IndexError):
+    except (StopIteration, KeyError, TypeError, ValueError, OverflowError, IndexError):
         return jsonify({"ok": False, "error": "Question not found. Reload the page and try again."}), 404
     day["answers"] = {**(day.get("answers") or {}), str(number): chosen}
     store.save_interview_plan(current_seeker()["id"], plan)
@@ -492,8 +535,8 @@ def api_interview_retrain():
 @seeker_required
 def api_interview_ask():
     data_payload = request.get_json(silent=True) or {}
-    topic = (data_payload.get("topic") or "").strip()
-    question = (data_payload.get("question") or "").strip()
+    topic = v.text(data_payload, "topic").strip()
+    question = v.text(data_payload, "question").strip()
 
     if not question:
         return jsonify({"ok": False, "error": "Question is required."}), 400
@@ -523,12 +566,12 @@ def api_apply(job_id):
     if not job or job["status"] != "Approved":
         return jsonify({"ok": False, "error": "This job is no longer open."}), 404
     row = current_seeker()
-    note = ((request.get_json(silent=True) or {}).get("cover_note") or "").strip()[:1000]
+    note = v.text(request.get_json(silent=True) or {}, "cover_note").strip()[:1000]
     # The application row in Supabase is what the employer sees on their Applicants board.
     created = store.add_application(row["id"], job_id, note)
     if created:
         inbox.new_application(job)
-    return jsonify({"ok": True, "already_applied": not created})
+    return jsonify({"ok": True, "already_applied": not created}), 201 if created else 200
 
 
 @api_bp.post("/api/seeker/applications/<int:application_id>/remove")
@@ -556,4 +599,4 @@ def api_report_job(job_id):
     details = v.clean_text(payload.get("details"), 500)
     new = job_store.add_report(job, current_seeker()["id"], payload["reason"] + (f": {details}" if details else ""))
     return jsonify({"ok": True, "message": "Thank you. Our team will look at this job." if new
-                    else "You have already reported this job."})
+                    else "You have already reported this job."}), 201 if new else 200

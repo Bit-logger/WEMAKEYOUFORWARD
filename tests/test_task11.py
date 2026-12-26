@@ -14,7 +14,8 @@ class ResumeAndInterviewTests(unittest.TestCase):
         app.app.config["TESTING"] = True
         self.client = app.app.test_client()
         with self.client.session_transaction() as sess:
-            sess["seeker_id"] = 1
+            sess.update(seeker_id=1, _csrf="tok")
+        self.client.environ_base["HTTP_X_CSRF_TOKEN"] = "tok"
 
     # ------------------------------------------------------------ resume --
     def test_resume_check_says_where_the_score_comes_from(self):

@@ -67,7 +67,8 @@ class NexoraCyberSecurityTests(unittest.TestCase):
         # Disguised executable pretending to be PDF
         fake_pdf = io.BytesIO(b"MZ\x90\x00\x03\x00\x00\x00This is an executable")
         with self.client.session_transaction() as sess:
-            sess["seeker_id"] = 1
+            sess.update(seeker_id=1, _csrf="tok")
+        self.client.environ_base["HTTP_X_CSRF_TOKEN"] = "tok"
 
         res = self.client.post("/api/seeker/resume/analyze", data={
             "resume_file": (fake_pdf, "resume.pdf"),
@@ -80,7 +81,8 @@ class NexoraCyberSecurityTests(unittest.TestCase):
     def test_valid_pdf_magic_bytes_accepted(self):
         valid_pdf = io.BytesIO(b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF")
         with self.client.session_transaction() as sess:
-            sess["seeker_id"] = 1
+            sess.update(seeker_id=1, _csrf="tok")
+        self.client.environ_base["HTTP_X_CSRF_TOKEN"] = "tok"
 
         res = self.client.post("/api/seeker/resume/analyze", data={
             "resume_file": (valid_pdf, "resume.pdf"),

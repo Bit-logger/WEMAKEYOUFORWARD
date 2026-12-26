@@ -1,14 +1,9 @@
-// Every admin API call carries the CSRF token (the server rejects admin POSTs without it).
+// Critical admin actions ask for the passkey again (base.html adds the form token to every request).
 (function () {
-  const token = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async function (url, opts) {
     opts = opts || {};
     const isAdminApi = typeof url === 'string' && url.startsWith('/api/admin/');
-    if (isAdminApi) {
-      opts.headers = Object.assign({}, opts.headers || {}, { 'X-CSRF-Token': token });
-      opts.credentials = 'same-origin';
-    }
     let resp = await nativeFetch(url, opts);
     // Critical actions (deletions, settings) need a fresh passkey check: run it, then retry the request once.
     if (isAdminApi && resp.status === 401 && window.JFAdmin) {
@@ -55,11 +50,17 @@
   });
   document.querySelector('.moderation-tab.active')?.classList.add('bg-white', 'shadow-sm', 'text-navy');
 
+  const REASON = 'Reason for the employer (optional). They get it as a notification.';
+
   window.moderate = async function (jobId, action) {
     if (action === 'delete') {
       if (!confirm('Are you sure you want to permanently delete this job posting? This will remove all associated applications.')) return;
+      const reason = prompt(REASON);
+      if (reason === null) return;
       try {
-        const resp = await fetch(`/api/admin/jobs/${jobId}/delete`, { method: 'POST' });
+        const resp = await fetch(`/api/admin/jobs/${jobId}/delete`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }),
+        });
         const res = await resp.json();
         if (res.ok) {
           document.querySelector(`[data-job-row="${jobId}"]`)?.remove();
@@ -76,10 +77,12 @@
 
     const labelMap = { approve: 'Approved', reject: 'Rejected', review: 'Review', suspend: 'Suspended' };
     const newStatus = labelMap[action];
+    const reason = action === 'approve' || action === 'review' ? '' : prompt(REASON);
+    if (reason === null) return;
     let problem = '';
     try {
       const resp = await fetch(`/api/admin/jobs/${jobId}/moderate`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, reason }),
       });
       if (!resp.ok) problem = (await resp.json().catch(() => ({}))).error || 'The job could not be changed.';
     } catch (e) { problem = 'Network error. Please try again.'; }
@@ -101,8 +104,11 @@
 
   window.adminDeleteUser = async function(userType, userId, email) {
     if (!confirm(`Are you sure you want to permanently delete ${userType} account (${email})? All data and associated listings will be removed.`)) return;
+    const reason = userType === 'employer' ? prompt('Reason for the employer (optional). They get it by email.') : '';
+    if (reason === null) return;
     try {
-      const resp = await fetch(`/api/admin/users/${userType}/${userId}/delete`, { method: 'POST' });
+      const resp = await fetch(`/api/admin/users/${userType}/${userId}/delete`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) });
       const res = await resp.json();
       if (res.ok) {
         document.querySelector(`[data-user-row="${userType}-${userId}"]`)?.remove();
@@ -114,6 +120,45 @@
       alert('Network error while deleting account.');
     }
   };
+
+  async function employerHistory(button) {
+    const row = button.closest('tr');
+    const open = button.getAttribute('aria-expanded') === 'true';
+    button.setAttribute('aria-expanded', String(!open));
+    if (open) { row.nextElementSibling.remove(); return; }
+    const cell = document.createElement('td');
+    cell.colSpan = row.cells.length;
+    cell.textContent = 'Loading…';
+    const line = document.createElement('tr');
+    line.append(cell);
+    row.after(line);
+    let data;
+    try { data = await (await fetch(`/api/admin/employers/${button.dataset.employerHistory}/history`)).json(); } catch (err) { data = {}; }
+    if (!data.ok) { cell.textContent = data.error || 'The history could not be loaded.'; return; }
+    if (!data.history.length) { cell.textContent = 'Nothing has happened yet.'; return; }
+    const list = document.createElement('ul');
+    list.className = 'space-y-2 max-h-96 overflow-y-auto';
+    data.history.forEach((entry) => {
+      const item = document.createElement('li');
+      item.className = 'break-words';
+      const what = document.createElement('strong');
+      what.textContent = `${entry.at.slice(0, 16).replace('T', ' ')} UTC · ${entry.what}`;
+      item.append(what, document.createElement('br'), entry.detail || '');
+      list.append(item);
+    });
+    cell.replaceChildren(list);
+  }
+
+  async function messageEmployer(button) {
+    const message = (prompt(`Message to ${button.dataset.email}. They get it as a notification and by email (up to 500 characters).`) || '').trim();
+    if (!message) return;
+    let data;
+    try {
+      data = await (await fetch(`/api/admin/employers/${button.dataset.employerMessage}/message`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) })).json();
+    } catch (err) { data = {}; }
+    showToast(data.ok ? 'Message sent.' : (data.error || 'The message was not sent.'), { icon: data.ok ? 'check-circle-2' : 'alert-circle' });
+  }
 
   window.adminDeleteApplication = async function (id) {
     if (!confirm('Permanently delete this application? The applicant and employer will no longer see it. This cannot be undone.')) return;
@@ -166,6 +211,10 @@
       if (rid && window.resolveReport) window.resolveReport(rid);
       return;
     }
+    const history = e.target.closest('[data-employer-history]');
+    if (history) { employerHistory(history); return; }
+    const message = e.target.closest('[data-employer-message]');
+    if (message) { messageEmployer(message); return; }
     const delBtn = e.target.closest('[data-delete-user], [data-delete-resume], [data-delete-application]');
     if (delBtn) {
       const d = delBtn.dataset;

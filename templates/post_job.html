@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Post a Job — JOBFLEX{% endblock %}
+{% block title %}{{ 'Edit draft' if draft else 'Post a Job' }} — JOBFLEX{% endblock %}
 {% block content %}
 
 <div class="max-w-3xl mx-auto px-5 md:px-8 py-8 md:py-10">
   <div class="flex items-center gap-3 mb-2">
     <span class="icon-badge icon-badge-mint w-10 h-10"><i data-lucide="plus-circle" class="w-5 h-5"></i></span>
-    <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">Post a job</h1>
+    <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">{{ 'Edit your draft' if draft else 'Post a job' }}</h1>
   </div>
   <p class="text-sm text-cream/50 mb-8">It takes about 3 minutes. You can review everything before it goes live.</p>
 
@@ -22,14 +22,14 @@
     {% endfor %}
   </div>
 
-  <form id="post-job-form" class="card p-6 md:p-8">
+  <form id="post-job-form" class="card p-6 md:p-8" data-account="{{ employer_user.id }}" {% if draft %}data-draft='{{ draft|tojson|forceescape }}'{% endif %}>
     <!-- STEP 1 -->
     <div data-step="1">
       <h2 class="font-display font-semibold text-lg text-navy mb-5">Job details</h2>
       <div class="grid sm:grid-cols-2 gap-4">
         <div class="sm:col-span-2">
-          <label class="text-sm font-medium text-navy block mb-1.5">Job title</label>
-          <input required name="title" type="text" placeholder="e.g. Senior Frontend Developer" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
+          <label for="job-title" class="text-sm font-medium text-navy block mb-1.5">Job title</label>
+          <input id="job-title" required name="title" type="text" placeholder="e.g. Senior Frontend Developer" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
           <p class="text-xs text-rose mt-1 hidden" data-error="title">Please enter a job title.</p>
         </div>
         <div class="sm:col-span-2">
@@ -38,21 +38,21 @@
         </div>
         <div>
           <label class="text-sm font-medium text-navy block mb-1.5">Job location <span class="text-ink/40 font-normal">(any country)</span></label>
-          <div data-geo-cascade data-name="location" data-required data-input-class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5"></div>
+          <div data-geo-cascade data-name="location" data-value="{{ draft.location if draft else '' }}" data-required data-input-class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5"></div>
         </div>
         <div>
-          <label class="text-sm font-medium text-navy block mb-1.5">Industry</label>
-          <select name="industry" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5">
+          <label for="job-industry" class="text-sm font-medium text-navy block mb-1.5">Industry</label>
+          <select id="job-industry" name="industry" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5">
             {% for i in industries %}<option>{{ i }}</option>{% endfor %}
           </select>
         </div>
         <div>
-          <label class="text-sm font-medium text-navy block mb-1.5">Salary min (per year, local currency)</label>
-          <input required min="0" max="10000000" aria-label="Salary min" name="salary_min" type="number" step="any" placeholder="70000" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
+          <label for="job-salary-min" class="text-sm font-medium text-navy block mb-1.5">Salary min (per year, local currency)</label>
+          <input id="job-salary-min" required min="0" max="10000000" aria-label="Salary min" name="salary_min" type="number" step="any" placeholder="70000" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
         </div>
         <div>
-          <label class="text-sm font-medium text-navy block mb-1.5">Salary max (per year, local currency)</label>
-          <input required min="0" max="10000000" aria-label="Salary max" name="salary_max" type="number" step="any" placeholder="95000" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
+          <label for="job-salary-max" class="text-sm font-medium text-navy block mb-1.5">Salary max (per year, local currency)</label>
+          <input id="job-salary-max" required min="0" max="10000000" aria-label="Salary max" name="salary_max" type="number" step="any" placeholder="95000" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
         </div>
         <div class="sm:col-span-2">
           <label class="text-sm font-medium text-navy block mb-1.5" for="closing-date">Closing date <span class="text-ink/40 font-normal">(optional, if you want to stop before 30 days)</span></label>
@@ -66,26 +66,26 @@
       <h2 class="font-display font-semibold text-lg text-navy mb-5">Candidate preferences</h2>
       <div class="grid sm:grid-cols-2 gap-4">
         <div>
-          <label class="text-sm font-medium text-navy block mb-1.5">Employment type</label>
-          <select name="type" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5">
+          <label for="job-type" class="text-sm font-medium text-navy block mb-1.5">Employment type</label>
+          <select id="job-type" name="type" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5">
             {% for t in job_types %}<option>{{ t }}</option>{% endfor %}
           </select>
         </div>
         <div>
-          <label class="text-sm font-medium text-navy block mb-1.5">Work mode</label>
-          <select name="mode" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5">
+          <label for="job-mode" class="text-sm font-medium text-navy block mb-1.5">Work mode</label>
+          <select id="job-mode" name="mode" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5">
             {% for m in work_modes %}<option>{{ m }}</option>{% endfor %}
           </select>
         </div>
         <div>
-          <label class="text-sm font-medium text-navy block mb-1.5">Experience level</label>
-          <select name="experience" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5">
-            {% for e in experience_levels %}<option>{{ e }}</option>{% endfor %}
+          <label for="job-experience" class="text-sm font-medium text-navy block mb-1.5">Experience level</label>
+          <select id="job-experience" required name="experience" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5">
+            <option value="">Choose…</option>{% for e in experience_levels %}<option>{{ e }}</option>{% endfor %}
           </select>
         </div>
         <div class="sm:col-span-2">
-          <label class="text-sm font-medium text-navy block mb-1.5">Key skills <span class="text-ink/40 font-normal">(comma separated)</span></label>
-          <input name="skills" type="text" placeholder="React, TypeScript, Figma" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
+          <label for="job-skills" class="text-sm font-medium text-navy block mb-1.5">Key skills <span class="text-ink/40 font-normal">(comma separated)</span></label>
+          <input id="job-skills" name="skills" type="text" placeholder="React, TypeScript, Figma" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
         </div>
         {% for key, label in [('responsibilities', 'Responsibilities'), ('requirements', 'Requirements'), ('benefits', 'Benefits')] %}
         <div class="sm:col-span-2">
@@ -128,7 +128,7 @@
           <p class="text-xs text-ink/55 mt-1 leading-relaxed">This is a test version of JOBFLEX. Your job is published straight away.</p>
           {% else %}
           <p class="text-sm font-semibold text-navy">Payments are not available right now</p>
-          <p class="text-xs text-ink/55 mt-1 leading-relaxed">You can save this job as a draft and publish it from your dashboard later.</p>
+          <p class="text-xs text-ink/55 mt-1 leading-relaxed">You can save this job in your cart and publish it later.</p>
           {% endif %}
         </div>
       </div>
@@ -137,8 +137,11 @@
     <!-- Nav -->
     <div class="flex items-center justify-between mt-8 pt-6 border-t border-grey-line">
       <button type="button" id="wizard-back" class="btn btn-outline">Back</button>
+      <span class="flex flex-wrap justify-end gap-2">
+      <button type="button" id="wizard-draft" class="btn btn-outline hidden">Save in cart</button>
       <button type="button" id="wizard-next" class="btn btn-primary">Continue</button>
       <button type="button" id="wizard-submit" class="btn btn-accent hidden">{{ ('Pay A$' ~ job_price ~ ' & Publish') if stripe_enabled else 'Publish Job' }}</button>
+      </span>
     </div>
   </form>
 </div>

@@ -188,13 +188,13 @@ body {
 /* ---------------- Modal / Drawer ---------------- */
 .nx-overlay {
   position: fixed; inset: 0; background: rgba(4,7,22,0.65);
-  backdrop-filter: blur(3px); z-index: 90;
+  backdrop-filter: blur(3px); z-index: 93;      /* above the side menu (92) */
   opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
 }
 .nx-overlay.open { opacity: 1; pointer-events: auto; }
 
 .nx-modal {
-  position: fixed; top: 50%; left: 50%; z-index: 91;
+  position: fixed; top: 50%; left: 50%; z-index: 94;
   transform: translate(-50%, -48%) scale(0.96); opacity: 0; pointer-events: none;
   transition: opacity 0.2s ease, transform 0.2s ease;
   width: min(520px, calc(100vw - 2rem));
@@ -203,7 +203,7 @@ body {
 .nx-modal.open { transform: translate(-50%, -50%) scale(1); opacity: 1; pointer-events: auto; }
 
 .nx-drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 91;
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 94;
   width: min(360px, 88vw); background: white;
   transform: translateX(100%); transition: transform 0.28s cubic-bezier(.16,1,.3,1);
   overflow-y: auto;

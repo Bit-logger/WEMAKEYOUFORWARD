@@ -35,15 +35,17 @@ class TestingPhaseValidationTests(unittest.TestCase):
 
     def test_api_demo_role_switching(self):
         """API demo-role endpoint sets proper session and returns destination."""
+        self.assertEqual(self.client.post("/api/demo-role", json={"role": "seeker"}).status_code, 403)    # no form token
+        token = lambda: {"X-CSRF-Token": self.client.get("/api/session").get_json()["csrf_token"]}
         # Test switching to Seeker
-        res_s = self.client.post("/api/demo-role", json={"role": "seeker"})
+        res_s = self.client.post("/api/demo-role", json={"role": "seeker"}, headers=token())
         self.assertEqual(res_s.status_code, 200)
         data_s = res_s.get_json()
         self.assertTrue(data_s["ok"])
         self.assertIn("/dashboard/seeker", data_s["redirect"])
 
         # Test switching to Employer
-        res_e = self.client.post("/api/demo-role", json={"role": "employer"})
+        res_e = self.client.post("/api/demo-role", json={"role": "employer"}, headers=token())
         self.assertEqual(res_e.status_code, 200)
         data_e = res_e.get_json()
         self.assertTrue(data_e["ok"])
