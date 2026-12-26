@@ -243,11 +243,13 @@ def job_end_notices():
         if not job.get("employer_id") or job.get("is_demo") or job["status"] not in ("Approved", job_store.EXPIRED):
             continue
         end = job_store.last_day(job)
+        if not end:
+            continue
         day = f"{end.day} {end:%B %Y}"
-        if today <= end <= today + timedelta(days=WARN_DAYS):
+        if not job["ended"] and end <= today + timedelta(days=WARN_DAYS):
             kind, title = "ending", f"Your job ends soon: {job['title']}"
-            text = f"The last day of your {job['title']} job is {day}. After that you can post it again from your dashboard."
-        elif today - timedelta(days=ENDED_DAYS) <= end < today:
+            text = f"The last day of your {job['title']} job is {day}. You can add more days from your dashboard."
+        elif job["ended"] and end >= today - timedelta(days=ENDED_DAYS):
             kind, title = "ended", f"Your job has ended: {job['title']}"
             text = (f"The paid time of your {job['title']} job ended on {day}. Job seekers can't see it any more. "
                     "Your applicants stay in your dashboard, where you can also post the job again.")

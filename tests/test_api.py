@@ -19,7 +19,8 @@ COLLECTION = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file
 HEADERS = {"X-CSRF-Token": "tok"}
 JOB = {"title": "Java Developer", "description": "Build services.", "location": "Sydney, New South Wales, Australia",
        "industry": "Technology", "type": "Full-time", "mode": "Hybrid", "experience": "1-3 years",
-       "salary_min": 90000, "salary_max": 120000}
+       "salary_min": 90000, "salary_max": 120000,
+       "responsibilities": "Write code", "requirements": "Java"}
 
 
 def signed_in(role, account_id=1):
@@ -48,7 +49,7 @@ def application(seeker, employer):
     """A job of employer 1 that seeker 1 applied to: (job id, application id)."""
     job_id = post(employer, "/api/post-job", JOB).get_json()["job_id"]
     with app_module.app.app_context():
-        job_store.publish_job(job_id, data.STANDARD_PACKAGE)
+        job_store.go_live(job_store.get_job(job_id), 30)
     assert post(seeker, f"/api/jobs/{job_id}/apply").status_code == 201
     found = [a for a in seeker.get("/api/seeker/applications").get_json()["applications"] if a["job"]["id"] == job_id]
     return job_id, found[0]["id"]

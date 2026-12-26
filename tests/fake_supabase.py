@@ -34,20 +34,24 @@ SCHEMA = {
                             visible_to_employers=True),
     "seeker_resumes": dict(seeker_id=None, template="modern", summary="", target_role="", updated_at=NOW),
     "applications": dict(seeker_id=None, job_id=None, status="Applied", cover_note="", applied_at=NOW,
-                         updated_at=NOW, stage="New", interview_at=None, interview_details=None, feedback=None),
+                         updated_at=NOW, stage="New", interview_at=None, interview_details=None, feedback=None, answers=None),
     "saved_jobs": dict(seeker_id=None, job_id=None, saved_at=NOW),
     "jobs": dict(employer_id=None, is_demo=False, title=None, company=None, company_initials="",
                  company_color="#5D4FE0", location="", type="Full-time", mode="On-site", experience="Entry level",
                  industry="Technology", salary_min=0, salary_max=0, tags=[], closing_date=None, featured=False,
                  urgent=False, status="Draft", views=0, about_role="", responsibilities=[], requirements=[],
                  benefits=[], about_company="", package=None, created_at=NOW, updated_at=NOW,
-                 published_at=None),
+                 published_at=None, live_from=None, live_until=None, questions=[]),
     "job_orders": dict(employer_id=None, job_id=None, package=None, amount=0, created_at=NOW),
     "admin_reports": dict(type=None, reason="", target="", status="Open", created_at=NOW, job_id=None,
                           reporter_id=None),
     "deletion_log": dict(entity=None, entity_id=None, actor_role=None, actor_id=None, detail="", created_at=NOW),
     "payments": dict(stripe_session_id=None, kind=None, amount=0, currency="aud", employer_id=None, seeker_id=None,
-                     job_id=None, package=None, status="paid", created_at=NOW),
+                     job_id=None, package=None, status="paid", created_at=NOW,
+                     payment_intent=None, confirmed_by=None, description=None, quantity=1, refunded_amount=0,
+                     updated_at=NOW),
+    "price_plans": dict(id=None, audience=None, name=None, tagline="", price=None, days=None, features=[],
+                        featured=False, active=True, sort=100, deleted_at=None, created_at=NOW, updated_at=NOW),
     "app_settings": dict(key=None, value=None, updated_at=NOW),
     # migration_007
     "seeker_cvs": dict(seeker_id=None, storage_path=None, file_name="", content_type=None, size_bytes=0,
@@ -60,6 +64,9 @@ SCHEMA = {
     "messages": dict(application_id=None, sender=None, body=None, created_at=NOW),
     "notifications": dict(seeker_id=None, employer_id=None, application_id=None, kind=None, title=None, body="",
                           link="", read_at=None, created_at=NOW),
+    # migration_009
+    "company_reviews": dict(seeker_id=None, company_key=None, company=None, rating=None, title=None, body=None,
+                            status="Waiting", created_at=NOW, updated_at=NOW),
     # migration_010
     "seeker_basic": dict(seeker_id=None, headline="", phone="", location="", no_experience=False, updated_at=NOW),
     "seeker_education": dict(seeker_id=None, position=None, qualification="", institution="", year=""),
@@ -68,34 +75,44 @@ SCHEMA = {
     "seeker_preferences": dict(seeker_id=None, pref_job_type="", pref_work_mode="", pref_location="", work_rights="",
                                linkedin="", portfolio="", visible_to_employers=False, updated_at=NOW),
 }
+MIGRATION_008_ADMIN_COLUMNS = {("payments", c) for c in ("payment_intent", "confirmed_by", "description", "quantity",
+                                                         "refunded_amount", "updated_at")} | \
+    {("jobs", c) for c in ("live_from", "live_until")}
+# CHECK constraints the app has to respect
+ALLOWED = {("payments", "kind"): {"job_package", "job_bulk", "seeker_premium"},
+           ("company_reviews", "status"): {"Waiting", "Published", "Hidden"},
+           ("messages", "sender"): {"employer", "seeker"},
+           ("saved_searches", "frequency"): {"off", "instant", "daily", "weekly"},
+           ("jobs", "status"): {"Draft", "Pending", "Approved", "Rejected", "Review", "Suspended", "Paused", "Closed"},
+           ("price_plans", "audience"): {"employer", "seeker"}}
+MIGRATION_009, MIGRATION_009_COLUMNS = {"company_reviews"}, {("jobs", "questions"), ("applications", "answers")}
 MIGRATION_007 = {"seeker_cvs", "login_failures", "seeker_interview_plans"}
-MIGRATION_009 = {"seeker_basic", "seeker_education", "seeker_experience", "seeker_skills", "seeker_preferences"}
+MIGRATION_010 = {"seeker_basic", "seeker_education", "seeker_experience", "seeker_skills", "seeker_preferences"}
 MIGRATION_008 = {"saved_searches", "messages", "notifications"}
 MIGRATION_008_COLUMNS = {("jobs", "published_at"), ("applications", "interview_at"), ("applications", "interview_details"),
                          ("applications", "feedback"), ("seekers", "email_notifications"),
                          ("employers", "email_notifications"), ("admin_reports", "job_id"),
                          ("admin_reports", "reporter_id")}
 PRIMARY_KEY = {"companies": ("employer_id",), "seeker_profiles": ("seeker_id",), "seeker_resumes": ("seeker_id",),
-               "saved_jobs": ("seeker_id", "job_id"), "app_settings": ("key",), "seeker_cvs": ("seeker_id",),
+               "saved_jobs": ("seeker_id", "job_id"), "app_settings": ("key",), "price_plans": ("id",),
+               "seeker_cvs": ("seeker_id",),
                "seeker_interview_plans": ("seeker_id",), "seeker_basic": ("seeker_id",),
                "seeker_education": ("seeker_id", "position"), "seeker_experience": ("seeker_id", "position"),
                "seeker_skills": ("seeker_id",), "seeker_preferences": ("seeker_id",)}
 UNIQUE = {"employers": [("email",), ("google_sub",)], "seekers": [("email",), ("google_sub",)],
           "applications": [("seeker_id", "job_id")], "payments": [("stripe_session_id",)],
-          "admin_reports": [("job_id", "reporter_id")]}
-# CHECK constraints: (table, column) -> allowed values
-CHECK = {("payments", "kind"): ("job_package", "seeker_premium"), ("messages", "sender"): ("employer", "seeker"),
-         ("saved_searches", "frequency"): ("off", "instant", "daily", "weekly")}
+          "admin_reports": [("job_id", "reporter_id")], "company_reviews": [("seeker_id", "company_key")]}
 # parent table -> [(child table, column)] removed together with the parent row
 CASCADE = {"seekers": [(t, "seeker_id") for t in ("seeker_profiles", "seeker_resumes", "applications", "saved_jobs",
                                                   "seeker_cvs", "seeker_interview_plans", "saved_searches",
-                                                  "notifications", "seeker_basic", "seeker_education",
+                                                  "notifications", "company_reviews", "seeker_basic", "seeker_education",
                                                   "seeker_experience", "seeker_skills", "seeker_preferences")],
            "employers": [(t, "employer_id") for t in ("companies", "jobs", "job_orders", "notifications")],
            "jobs": [(t, "job_id") for t in ("applications", "saved_jobs")],
            "applications": [(t, "application_id") for t in ("messages", "notifications")]}
-# parent table -> [(child table, column)] that keep their row but lose the link (ON DELETE SET NULL)
-SET_NULL = {"jobs": [("job_orders", "job_id"), ("admin_reports", "job_id")], "seekers": [("admin_reports", "reporter_id")]}
+# parent table -> [(child table, column)] emptied when the parent row is deleted (ON DELETE SET NULL)
+SET_NULL = {"seekers": [("payments", "seeker_id"), ("admin_reports", "reporter_id")], "employers": [("payments", "employer_id")],
+            "jobs": [("payments", "job_id"), ("job_orders", "job_id"), ("admin_reports", "job_id")]}
 
 
 class FakeSupabase:
@@ -158,6 +175,13 @@ class _Query:
     def eq(self, col, val):
         return self._filter(col, lambda v: v == val)
 
+    def neq(self, col, val):
+        return self._filter(col, lambda v: v is not None and v != val)
+
+    def is_(self, col, val):
+        assert val == "null"
+        return self._filter(col, lambda v: v is None)
+
     def in_(self, col, vals):
         vals = list(vals)
         return self._filter(col, lambda v: v in vals)
@@ -167,10 +191,6 @@ class _Query:
 
     def lt(self, col, val):
         return self._filter(col, lambda v: v is not None and str(v) < str(val))
-
-    def is_(self, col, val):
-        assert val == "null"
-        return self._filter(col, lambda v: v is None)
 
     def order(self, col, desc=False):
         self.orders.append((col, desc))
@@ -198,6 +218,11 @@ class _Query:
             if (col != "id" and col not in SCHEMA[self.name]) or (self.name, col) in self.db.missing_columns:
                 raise APIError("PGRST204", f"Could not find the '{col}' column of '{self.name}' in the schema cache")
 
+    def _check_values(self, payload):
+        for col, value in payload.items():
+            if value not in ALLOWED.get((self.name, col), (value,)):
+                raise APIError("23514", f'new row violates check constraint "{self.name}_{col}_check"')
+
     def _keys(self):
         return [PRIMARY_KEY.get(self.name, ("id",))] + UNIQUE.get(self.name, [])
 
@@ -207,15 +232,13 @@ class _Query:
 
     def _new_row(self, payload):
         self._check_cols(payload)
+        self._check_values(payload)
         row = {k: (datetime.now(timezone.utc).isoformat() if v is NOW else copy.deepcopy(v))
                for k, v in SCHEMA[self.name].items() if (self.name, k) not in self.db.missing_columns}
-        for (table, col), allowed in CHECK.items():
-            if table == self.name and payload.get(col) not in allowed:
-                raise APIError("23514", f'new row for relation "{table}" violates check constraint "{table}_{col}_check"')
         if self.name not in PRIMARY_KEY:
             row["id"] = self.db.next_id[self.name]
         row.update(payload)
-        if "id" in row:
+        if isinstance(row.get("id"), int):
             self.db.next_id[self.name] = max(self.db.next_id[self.name], row["id"] + 1)
         return row
 
@@ -232,6 +255,7 @@ class _Query:
                     raise APIError("23505", "duplicate key value violates unique constraint")
                 if hit:
                     self._check_cols(item)
+                    self._check_values(item)
                     hit[0].update(item)
                     out.append(hit[0])
                 else:
@@ -241,7 +265,11 @@ class _Query:
         hits = [r for r in rows if all(test(r.get(c)) for c, test in self.filters)]
         if self.op == "update":
             self._check_cols(payload)
+            self._check_values(payload)
+            keys = [k for k in self._keys() if set(k) & set(payload)]
             for r in hits:
+                if any(o is not r for o in self._conflicts({**r, **payload}, keys)):
+                    raise APIError("23505", "duplicate key value violates unique constraint")
                 r.update(payload)
             return hits, None
         if self.op == "delete":

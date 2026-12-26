@@ -130,6 +130,7 @@
     {{ side_link(url_for('seeker.matches'), 'sparkles', 'Job Matches', ep == 'seeker.matches') }}
     {{ side_link(url_for('seeker.alerts'), 'bell-ring', 'Job Alerts', ep == 'seeker.alerts') }}
     {{ side_link(url_for('companies'), 'building-2', 'Companies', ep in ('companies', 'company_jobs')) }}
+    {{ side_link(url_for('salary_guide_page'), 'circle-dollar-sign', 'Salary Guide', ep == 'salary_guide_page') }}
     {{ side_link(url_for('career_resources'), 'book-open', 'Career Resources', ep == 'career_resources') }}
   </nav>
 
@@ -156,7 +157,7 @@
     <span class="nx-premium-crown"><i data-lucide="rocket" class="w-4 h-4"></i></span>
     <span class="min-w-0 flex-1">
       <span class="block font-display font-bold text-sm text-white">Post many jobs at once</span>
-      <span class="block text-[11px] text-cream/60 leading-snug">A${{ job_price }} AUD per job. Bulk upload from Excel, Word or PDF.</span>
+      <span class="block text-[11px] text-cream/60 leading-snug">{% if job_plans %}{{ "From " if job_plans|length > 1 }}A${{ job_plans|map(attribute="price")|min|money }} AUD per job. {% endif %}Bulk upload from Excel, Word or PDF.</span>
     </span>
     <i data-lucide="chevron-right" class="w-4 h-4 text-cream/40 shrink-0"></i>
   </a>
@@ -259,6 +260,7 @@
       <nav class="hidden lg:flex items-center gap-1 text-sm font-medium whitespace-nowrap" aria-label="Main navigation">
         <a href="{{ url_for('jobs') }}" class="nx-pub-link {% if ep in ('jobs','job_details') %}is-active{% endif %}">Find Jobs</a>
         <a href="{{ url_for('companies') }}" class="nx-pub-link {% if ep in ('companies','company_jobs') %}is-active{% endif %}">Explore Top Companies</a>
+        <a href="{{ url_for('salary_guide_page') }}" class="nx-pub-link {% if ep == 'salary_guide_page' %}is-active{% endif %}">Salary Guide</a>
         <div class="nx-dd">
           <button type="button" class="nx-pub-link inline-flex items-center gap-1" aria-haspopup="true">For Employers <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></button>
           <div class="nx-dd-menu">
@@ -292,6 +294,7 @@
     {{ side_link(url_for('index'), 'home', 'Home', ep == 'index') }}
     {{ side_link(url_for('jobs'), 'compass', 'Find Jobs', ep in ('jobs','job_details')) }}
     {{ side_link(url_for('companies'), 'building-2', 'Explore Top Companies', ep in ('companies','company_jobs')) }}
+    {{ side_link(url_for('salary_guide_page'), 'circle-dollar-sign', 'Salary Guide', ep == 'salary_guide_page') }}
     {% if current_role == 'admin' %}{{ side_link(url_for('admin'), 'shield-check', 'Admin', ep == 'admin') }}{% endif %}
     <div class="nx-side-divider"></div>
     <p class="px-3 pt-1 pb-1 text-[11px] uppercase tracking-wider text-cream/35 font-semibold">Job seekers</p>
@@ -308,6 +311,10 @@
 
 <!-- ==================== PAGE CONTENT ==================== -->
 <main id="main-content" class="nx-main">
+  {% set bar_text = announcement() %}
+  {% if bar_text %}
+  <div class="bg-indigo text-white text-sm font-medium text-center px-5 py-2.5 break-words" role="status" data-announcement>{{ bar_text }}</div>
+  {% endif %}
   {% block content %}{% endblock %}
 </main>
 
@@ -327,14 +334,15 @@
   <div class="max-w-7xl mx-auto px-5 md:px-8 py-12 grid grid-cols-2 md:grid-cols-5 gap-8">
     <div class="col-span-2">
       <div class="mb-3">{{ brand('foot') }}</div>
-      <p class="text-sm text-cream/70 max-w-xs font-semibold tracking-wide">Your next career awaits.</p>
-      <p class="text-sm text-cream/50 max-w-xs mt-1">Find work that moves you forward. A worldwide employment marketplace connecting job seekers and employers.</p>
+      <p class="text-sm text-cream/70 max-w-xs font-semibold tracking-wide">{{ contact_text.footer_title }}</p>
+      <p class="text-sm text-cream/50 max-w-xs mt-1">{{ contact_text.footer_text }}</p>
     </div>
     <div>
       <p class="text-xs font-semibold text-cream/35 mb-3 uppercase tracking-wide">Job seekers</p>
       <ul class="space-y-2 text-sm text-cream/60">
         <li><a href="{{ url_for('jobs') }}" class="hover:text-mint transition-colors">Find Jobs</a></li>
         <li><a href="{{ url_for('companies') }}" class="hover:text-mint transition-colors">Browse Companies</a></li>
+        <li><a href="{{ url_for('salary_guide_page') }}" class="hover:text-mint transition-colors">Salary Guide</a></li>
         <li><a href="{{ url_for('career_resources') }}" class="hover:text-mint transition-colors">Career Resources</a></li>
         <li><a href="{{ url_for('seeker.register') }}" class="hover:text-mint transition-colors">Create account</a></li>
       </ul>
@@ -355,7 +363,7 @@
       </ul>
     </div>
   </div>
-  <div class="border-t border-white/10 py-5 text-center text-xs text-cream/35">© 2026 JOBFLEX PTY LTD (ACN 704 224 877). All rights reserved.</div>
+  <div class="border-t border-white/10 py-5 text-center text-xs text-cream/35">© 2026 {{ contact_text.company }} (ACN {{ contact_text.acn }}). All rights reserved.</div>
 </footer>
 {% endif %}
 {% endblock %}

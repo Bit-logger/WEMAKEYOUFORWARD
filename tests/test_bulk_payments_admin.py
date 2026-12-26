@@ -12,6 +12,7 @@ os.environ.setdefault("DATA_ENCRYPTION_KEY", "unit-test-encryption-key-012345678
 import data
 import excel_service as es
 import payments
+import price_plans
 import admin_auth
 
 
@@ -53,7 +54,7 @@ class PricingTests(unittest.TestCase):
     def test_flat_price_is_29_aud(self):
         self.assertEqual(data.JOB_POST_PRICE, 29)
         self.assertEqual(data.JOB_POST_CURRENCY, "AUD")
-        self.assertEqual([p["id"] for p in data.PACKAGES], ["standard"])
+        self.assertEqual([p["id"] for p in price_plans.plans("employer")], ["standard"])
         self.assertEqual(payments.JOB_CURRENCY, "aud")
 
     def test_bulk_total_is_count_times_price(self):
@@ -74,7 +75,7 @@ class PricingTests(unittest.TestCase):
 class BulkFulfilmentTests(unittest.TestCase):
     def setUp(self):
         mock.patch.dict(os.environ, {"STRIPE_SECRET_KEY": "sk_test_x"}).start()
-        self.claim = mock.patch.object(payments, "_claim", return_value=True).start()
+        self.claim = mock.patch.object(payments, "_claim", return_value=("processing:1", None)).start()
         self.publish = mock.patch.object(payments, "_publish_job", return_value=True).start()
         self.order = mock.patch.object(payments.job_store, "record_order").start()
 
@@ -123,7 +124,8 @@ class BulkParsingTests(unittest.TestCase):
         for title in ("Warehouse Lead", "Registered Nurse"):
             lines += [f"Job Title: {title}", "Job Description: Lead the night shift team.", "Location: Perth, WA",
                       "Industry: Logistics" if title.startswith("W") else "Industry: Healthcare",
-                      "Job Type: Full time", "Work Mode: Onsite", "Experience Level: Entry level", "Salary Min: $75,000", "Salary Max: 90k", "---"]
+                      "Job Type: Full time", "Work Mode: Onsite", "Experience Level: Entry level", "Salary Min: $75,000", "Salary Max: 90k",
+                      "Responsibilities: Plan shifts, Train staff", "Requirements: Forklift licence", "---"]
         res = es.parse_upload("jobs.pdf", make_pdf(lines))
         self.assertTrue(res["ok"], res)
         self.assertEqual([j["title"] for j in res["valid_jobs"]], ["Warehouse Lead", "Registered Nurse"])
@@ -134,8 +136,10 @@ class BulkParsingTests(unittest.TestCase):
     def test_word_table(self):
         import zipfile
         from xml.sax.saxutils import escape
-        rows = [["Job Title", "Job Description", "Location", "Industry", "Job Type", "Work Mode", "Experience Level", "Salary Min", "Salary Max"],
-                ["Chef", "Cook great food", "Hobart, TAS", "Retail", "Casual", "On-site", "1-3 years", "60000", "70000"]]
+        rows = [["Job Title", "Job Description", "Location", "Industry", "Job Type", "Work Mode", "Experience Level", "Salary Min", "Salary Max",
+                 "Responsibilities", "Requirements"],
+                ["Chef", "Cook great food", "Hobart, TAS", "Retail", "Casual", "On-site", "1-3 years", "60000", "70000",
+                 "Cook, Clean", "2 years of experience"]]
         cell = lambda t: f"<w:tc><w:p><w:r><w:t>{escape(t)}</w:t></w:r></w:p></w:tc>"
         table = "<w:tbl>" + "".join("<w:tr>" + "".join(cell(c) for c in r) + "</w:tr>" for r in rows) + "</w:tbl>"
         doc = ('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
@@ -153,7 +157,8 @@ class BulkParsingTests(unittest.TestCase):
         job = res["valid_jobs"][0]
         self.assertEqual(res["ready_count"], 0)
         joined = " ".join(job["issues"])
-        for label in ("Job Description", "Industry", "Job Type", "Work Mode", "Salary Min", "Salary Max"):
+        for label in ("Job Description", "Industry", "Job Type", "Work Mode", "Salary Min", "Salary Max",
+                      "Responsibilities", "Requirements"):
             self.assertIn(label, joined)
 
     def test_bad_values_are_flagged_not_guessed(self):
@@ -161,7 +166,7 @@ class BulkParsingTests(unittest.TestCase):
                                         "type": "Full-time", "mode": "Hybrid", "salary_min": "1", "salary_max": "2",
                                         "closing_date": "2001-01-01"})
         self.assertTrue(any("Industry" in i for i in issues))
-        self.assertTrue(any("past" in i for i in issues))
+        self.assertTrue(any("after today" in i for i in issues))
 
     def test_rejects_wrong_or_fake_files(self):
         self.assertFalse(es.parse_upload("jobs.xls", b"anything")["ok"])

@@ -15,6 +15,7 @@ import role_skills
 import inbox
 import job_store
 import matching
+import questions
 import security
 import seeker_store as store
 import validators as v
@@ -566,9 +567,19 @@ def api_apply(job_id):
     if not job or job["status"] != "Approved":
         return jsonify({"ok": False, "error": "This job is no longer open."}), 404
     row = current_seeker()
-    note = v.text(request.get_json(silent=True) or {}, "cover_note").strip()[:1000]
+    form = request.get_json(silent=True) or {}
+    note = v.text(form, "cover_note").strip()[:1000]
+    answers = []
+    if job.get("questions") and job_id not in store.applied_job_ids(row["id"]):
+        if "answers" not in form:                       # one-click apply from a list: the questions are on the job page
+            return jsonify({"ok": False, "error": "This employer asks a few questions.",
+                            "next": url_for("job_details", job_id=job_id, apply=1)})
+        try:
+            answers = questions.answered(job["questions"], form["answers"])
+        except questions.QuestionError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
     # The application row in Supabase is what the employer sees on their Applicants board.
-    created = store.add_application(row["id"], job_id, note)
+    created = store.add_application(row["id"], job_id, note, answers)
     if created:
         inbox.new_application(job)
     return jsonify({"ok": True, "already_applied": not created}), 201 if created else 200

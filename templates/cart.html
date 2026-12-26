@@ -14,7 +14,7 @@
         <input type="checkbox" class="w-5 h-5 accent-indigo" name="job" value="{{ j.id }}" id="cart-{{ j.id }}" checked>
         <label for="cart-{{ j.id }}" class="flex-1 min-w-0 break-words">
           <span class="block text-sm font-semibold text-navy">{{ j.title }}</span>
-          <span class="block text-xs text-ink/60">{{ j.location }} · {{ j.type }} · A${{ price }}</span>
+          <span class="block text-xs text-ink/60">{{ j.location }} · {{ j.type }} · A${{ price|money }}</span>
         </label>
         <span class="flex gap-2">
           <a class="btn btn-soft btn-sm" href="{{ url_for('post_job', job=j.id) }}">Edit</a>

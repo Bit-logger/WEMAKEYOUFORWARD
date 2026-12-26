@@ -47,9 +47,19 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
   let jobId = draft.id || null;                 // once saved, every later save changes this same draft
   Object.entries(draft).forEach(([name, value]) => {
     const field = form.elements[name];
-    if (!field || name === 'location' || value === null) return;
+    if (!field || ['location', 'questions', 'package'].includes(name) || value === null) return;
     field.value = Array.isArray(value) ? value.join(name === 'skills' ? ', ' : '\n') : value;
   });
+
+  // Questions of a job kept in this browser. (Those of a saved draft are already on the page.)
+  if (!jobId && draft.questions) {
+    const list = form.querySelector('[data-question-list]');
+    JSON.parse(draft.questions).forEach((q) => {
+      form.querySelector('[data-question-add]').click();
+      list.lastElementChild.querySelectorAll('[data-q]').forEach((el) => { el.value = q[el.dataset.q] || ''; });
+    });
+    list.dispatchEvent(new Event('change'));
+  }
 
   async function saveDraft() {
     const meta = document.querySelector('meta[name="csrf-token"]');
@@ -107,8 +117,18 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
     updateStepper();
   }
 
-  // One flat fee per job post (AUD). The price on screen is display-only: the server sets the real amount.
-  function selectedPackage() { return 'standard'; }
+  // The price on screen is display-only: the browser sends the chosen id and the server sets the real amount.
+  function chosenPlan() { return form.querySelector('input[name=package]:checked'); }
+  function selectedPackage() { return chosenPlan() ? chosenPlan().value : null; }
+  function submitLabel() {
+    return submitBtn.dataset.stripe && chosenPlan() ? `Pay A$${chosenPlan().dataset.price} & Publish` : 'Publish Job';
+  }
+  function showPrice() {
+    const plan = chosenPlan(), total = document.getElementById('payment-total');
+    if (plan && total) total.textContent = `A$${plan.dataset.price} AUD`;
+    submitBtn.textContent = submitLabel();
+  }
+  form.querySelectorAll('input[name=package]').forEach((el) => el.addEventListener('change', showPrice));
 
   // Step 3: show what the employer entered so they can confirm it before paying.
   function fillReview() {
@@ -122,6 +142,7 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
       ['Salary', salary], ['Closing date', fd.get('closing_date') || '30 days after payment'], ['Key skills', fd.get('skills')],
       ['Description', fd.get('description')], ['Responsibilities', fd.get('responsibilities')],
       ['Requirements', fd.get('requirements')], ['Benefits', fd.get('benefits')],
+      ['Questions', JSON.parse(fd.get('questions') || '[]').map((q) => q.text + (q.kind === 'yesno' && q.want ? ` (you hope for: ${q.want})` : '')).join('\n')],
     ];
     box.innerHTML = '';
     rows.forEach(([k, v]) => {
@@ -133,6 +154,8 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
   }
 
   function validateStep(step) {
+    // Only spaces is the same as empty.
+    form.querySelectorAll(`[data-step="${step}"] textarea`).forEach((el) => { if (!el.value.trim()) el.value = ''; });
     const invalid = [...form.querySelectorAll(`[data-step="${step}"] :is(input, textarea, select)`)]
       .find((el) => el.name !== 'title' && !el.checkValidity());
     if (step === 1) {
@@ -188,14 +211,13 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
 
   submitBtn.addEventListener('click', async () => {
     submitBtn.disabled = draftBtn.disabled = true;
-    submitBtn.dataset.label = submitBtn.dataset.label || submitBtn.textContent;
     submitBtn.textContent = 'Publishing…';
     try {
       await saveDraft();
       if (await window.jobflexPayAndPublish(selectedPackage(), jobId) === 'redirect') return;   // off to Stripe
     } catch (e) {
       submitBtn.disabled = draftBtn.disabled = false;
-      submitBtn.textContent = submitBtn.dataset.label;
+      submitBtn.textContent = submitLabel();
       if (typeof showToast === 'function') showToast(e.message || 'Something went wrong.', { icon: 'alert-circle' }); else alert(e.message);
       return;
     }
@@ -204,6 +226,7 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
     if (window.lucide) lucide.createIcons();
   });
 
+  showPrice();
   showStep(1);
 })();
 

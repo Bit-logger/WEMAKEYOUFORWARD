@@ -114,7 +114,8 @@ def job(job_id):
     found = data.get_job(job_id)
     if not found or found["status"] != "Approved":
         return _missing("Job")
-    return jsonify({"ok": True, "job": {k: found[k] for k in DETAIL_FIELDS}})
+    asked = [{"text": q["text"], "kind": q["kind"]} for q in found["questions"]]    # not the answer the employer hopes for
+    return jsonify({"ok": True, "job": {**{k: found[k] for k in DETAIL_FIELDS}, "questions": asked}})
 
 
 # ---------------------------------------------------------- job seekers --
@@ -221,7 +222,7 @@ def employer_jobs():
 @employer_required
 def cart():
     jobs = job_store.unpaid(current_employer())
-    return jsonify({"ok": True, "jobs": [list_view(j) for j in jobs], "unit_price": data.JOB_POST_PRICE,
+    return jsonify({"ok": True, "jobs": [list_view(j) for j in jobs], "unit_price": payments.job_price(),
                     "total": float(payments.bulk_total(len(jobs))), "currency": data.JOB_POST_CURRENCY})
 
 

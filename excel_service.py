@@ -22,7 +22,9 @@ import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+import au_time
 import data
+import price_plans
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_UNPACKED_BYTES = 40 * 1024 * 1024
@@ -43,10 +45,10 @@ BULK_FIELDS = [
     ("Salary Max", "salary_max", True, "150000", "Yearly amount, numbers only."),
     ("Experience Level", "experience", True, "3-5 years", "One of: " + ", ".join(data.EXPERIENCE_LEVELS)),
     ("Closing Date", "closing_date", False, (date.today() + timedelta(days=30)).isoformat(),
-     "YYYY-MM-DD or DD/MM/YYYY. Default: 30 days from today."),
+     "YYYY-MM-DD or DD/MM/YYYY. Not later than the paid days (30). Empty: the job stays online for all paid days."),
     ("Key Skills", "skills", False, "Python, Flask, PostgreSQL", "Comma separated, up to 8."),
-    ("Responsibilities", "responsibilities", False, "Design APIs, Review code", "Comma separated."),
-    ("Requirements", "requirements", False, "3+ years Python, SQL", "Comma separated."),
+    ("Responsibilities", "responsibilities", True, "Design APIs, Review code", "Comma separated, up to 10."),
+    ("Requirements", "requirements", True, "3+ years Python, SQL", "Comma separated, up to 10."),
     ("Benefits", "benefits", False, "Flexible hours, Learning budget", "Comma separated."),
 ]
 REQUIRED_KEYS = [f[1] for f in BULK_FIELDS if f[2]]
@@ -139,7 +141,7 @@ def _split_items(val):
     else:
         text = str(val)             # a list written one item per line may contain commas inside an item
         items = re.split(r"[;\n•]+" if re.search(r"[;\n•]", text.strip()) else r",+|\s+-\s+", text)
-    return [re.sub(r"^[\-\*•\s]+", "", i).strip()[:200] for i in items if i and str(i).strip(" -*•")]
+    return [i for i in (re.sub(r"^[\-\*•\s]+", "", i).strip()[:200] for i in items) if i]
 
 
 def _pick(value, options, synonyms=None):
@@ -166,9 +168,19 @@ EXPERIENCE_SYNONYMS = {"entry": "Entry level", "junior": "Entry level", "graduat
                        "manager": "Manager", "head": "Manager", "director": "Manager"}
 
 
+def closing_limits():
+    """(first, last) closing date an employer can choose, as Sydney dates: tomorrow, up to the longest paid time on sale.
+    With a shorter price, job_store.go_live moves the date back to the last paid day."""
+    try:
+        days = max((p["days"] or 0 for p in price_plans.plans()), default=0)
+    except price_plans.PricesUnavailable:
+        days = 0
+    today = datetime.now(au_time.ZONE).date()
+    return today + timedelta(days=1), today + timedelta(days=days or data.STANDARD_PACKAGE["days"])
+
+
 def _closing(val):
     """Returns (iso_date_or_None, error_or_None)."""
-    today = date.today()
     if val is None or (isinstance(val, str) and not val.strip()):
         return None, None                   # no date chosen: the job runs its full time from the day it is paid
     if isinstance(val, datetime):
@@ -186,10 +198,12 @@ def _closing(val):
                 continue
         if d is None:
             return None, "Closing Date must look like 2026-12-31 or 31/12/2026."
-    if d < today:
-        return None, "Closing Date is in the past."
-    if d > today + timedelta(days=365):
-        return None, "Closing Date must be within the next 12 months."
+    first, last = closing_limits()
+    if d < first:
+        return None, "Closing Date must be after today."
+    if d > last:
+        return None, (f"Closing Date can be {au_time.label(last.isoformat() + 'T00:00:00Z')} at the latest, because a job "
+                      f"is online for {(last - first).days + 1} days.")
     return d.isoformat(), None
 
 
@@ -228,6 +242,11 @@ def normalize_job(item):
     if closing_err:
         issues.append(closing_err)
 
+    responsibilities, requirements = (_split_items(item.get(k))[:10] for k in ("responsibilities", "requirements"))
+    for key, value in (("responsibilities", responsibilities), ("requirements", requirements)):
+        if not value:
+            issues.append(f"{LABELS[key]}: please write at least one.")
+
     skills = [s[:40] for s in _split_items(item.get("skills"))][:8]
     job = {
         "title": title,
@@ -241,8 +260,8 @@ def normalize_job(item):
         "salary_max": s_max if s_max is not None else "",
         "closing_date": closing or _clean_str(item.get("closing_date"), 20) or None,
         "skills": skills or ([industry] if industry else []),
-        "responsibilities": _split_items(item.get("responsibilities"))[:10],
-        "requirements": _split_items(item.get("requirements"))[:10],
+        "responsibilities": responsibilities,
+        "requirements": requirements,
         "benefits": _split_items(item.get("benefits"))[:8],
     }
     return job, issues
@@ -273,7 +292,12 @@ def _finish(raw_jobs, max_jobs, source):
     ready = sum(1 for j in jobs if not j["issues"])
     return {"ok": True, "source": source, "valid_jobs": jobs, "errors": errors, "total_rows": len(raw_jobs),
             "parsed_count": len(jobs), "ready_count": ready,
-            "unit_price": data.JOB_POST_PRICE, "currency": data.JOB_POST_CURRENCY}
+            "unit_price": _job_price(), "currency": data.JOB_POST_CURRENCY}
+
+
+def _job_price():
+    plan = price_plans.job_plan() or data.STANDARD_PACKAGE
+    return plan["price"]
 
 
 def _fail(message):
@@ -541,7 +565,8 @@ def generate_job_template() -> io.BytesIO:
         info.append([field[0], "Required" if field[2] else "Optional", field[4]])
     info.append([])
     info.append([f"One job per row on the 'Jobs' sheet. Up to {data.MAX_BULK_JOBS} jobs per upload."])
-    info.append([f"Each job costs A${data.JOB_POST_PRICE} AUD. Example: 10 jobs = A${data.JOB_POST_PRICE * 10} AUD."])
+    info.append([f"Each job costs A${price_plans.money(_job_price())} AUD. "
+                 f"Example: 10 jobs = A${price_plans.money(_job_price() * 10)} AUD."])
     info.append(["Delete the two sample rows before uploading."])
     info.column_dimensions["A"].width = 22
     info.column_dimensions["B"].width = 12

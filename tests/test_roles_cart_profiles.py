@@ -14,7 +14,7 @@ import profile_store
 import role_skills
 import seeker_store as store
 from tests import conftest
-from tests.fake_supabase import MIGRATION_009
+from tests.fake_supabase import MIGRATION_010
 from tests.test_api import JOB, application, employer, post, seeker, signed_in  # noqa: F401  (fixtures)
 from tools import split_profiles
 
@@ -34,9 +34,9 @@ def ctx():
 @pytest.fixture
 def before_009(fake_db, monkeypatch):
     monkeypatch.setattr(profile_store, "_split", False)
-    for table in MIGRATION_009:
+    for table in MIGRATION_010:
         fake_db.rows[table].clear()
-    fake_db.missing_tables |= MIGRATION_009
+    fake_db.missing_tables |= MIGRATION_010
     fake_db.missing_columns.add(("seeker_resumes", "target_role"))
     return fake_db
 
@@ -170,7 +170,7 @@ def test_cart_keeps_unpaid_jobs(employer, application):
     assert "Cart Job" not in app_module.app.test_client().get("/jobs").get_data(as_text=True)
     assert app_module.app.test_client().get(f"/api/jobs/{job_id}").status_code == 404
     with app_module.app.app_context():
-        job_store.publish_job(job_id, data.STANDARD_PACKAGE)
+        job_store.go_live(job_store.get_job(job_id), 30)
     assert "Your cart is empty" in employer.get("/cart").get_data(as_text=True)
 
 
@@ -186,8 +186,8 @@ def test_two_tabs_do_not_pay_twice(employer, monkeypatch):
     cents = payments._minor(payments.job_price())
 
     def page(sid, owner, ids, total):
-        return {"id": sid, "url": f"https://checkout.stripe.com/{sid}", "amount_total": total,
-                "metadata": {"employer_id": owner, "job_ids": ids}}
+        terms = payments._terms(payments.KIND_JOB_BULK, payments.package(), "aud", employer_id=owner, job_ids=ids)
+        return {"id": sid, "url": f"https://checkout.stripe.com/{sid}", "metadata": {**terms, "unit": str(total)}}
     api = mock.Mock()
     api.create.return_value = mock.Mock(url="https://checkout.stripe.com/new")
     with mock.patch.object(payments, "_stripe", return_value=mock.Mock(**{"checkout.Session": api})):
@@ -198,10 +198,15 @@ def test_two_tabs_do_not_pay_twice(employer, monkeypatch):
         api.list.return_value.auto_paging_iter.return_value = [page("part", "1", str(job_id), cents)]
         assert pay([job_id, other]).endswith("/new")
         api.expire.assert_called_once_with("part")
-        assert "part" in api.create.call_args.kwargs["idempotency_key"]
         assert api.create.call_args.kwargs["cancel_url"].endswith("/cart?cancelled=1")
+        api.expire.reset_mock()
+        api.list.return_value.auto_paging_iter.return_value = [page("old-price", "1", str(job_id), cents - 100)]
+        assert pay([job_id]).endswith("/new")                               # the price changed: the old page is closed
+        api.expire.assert_called_once_with("old-price")
+        key = api.create.call_args.kwargs["idempotency_key"]
         api.list.side_effect = RuntimeError
         assert pay([job_id]).endswith("/new")                               # Stripe's list is down: paying still works
+        assert api.create.call_args.kwargs["idempotency_key"] != key        # a closed page is never handed out again
 
 
 # ------------------------------------------------- notices and history --
@@ -209,11 +214,19 @@ def test_one_notice_when_a_job_has_ended(application, fake_db, ctx):
     def news():
         return [n["kind"] for n in fake_db.rows["notifications"] if n["employer_id"] == 1 and n["kind"].startswith("end")]
     day = lambda n: (datetime.now(timezone.utc) + timedelta(days=n)).date().isoformat()  # noqa: E731
+    job_store.update_job(application[0], live_from=day(-20))                # a closing date from before that is an old one
     for ends, expected in ((day(-30), []), (day(10), []), (day(0), ["ending"]), (day(-1), ["ending", "ended"])):
         job_store.update_job(application[0], closing_date=ends)
         inbox.job_end_notices()
         inbox.job_end_notices()
         assert news() == expected
+
+
+def test_notice_when_the_paid_time_ended_earlier_today(application, fake_db, ctx):
+    an_hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    job_store.update_job(application[0], closing_date=None, live_until=an_hour_ago)
+    inbox.job_end_notices()
+    assert [n["kind"] for n in fake_db.rows["notifications"] if n["employer_id"] == 1 and n["kind"].startswith("end")] == ["ended"]
 
 
 def test_admin_sees_the_history_and_can_write(employer, application, fake_db, monkeypatch):

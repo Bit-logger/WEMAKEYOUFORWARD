@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Edit draft' if draft else 'Post a Job' }} — JOBFLEX{% endblock %}
+{% import "_questions.html" as questions_ui %}
 {% block content %}
 
 <div class="max-w-3xl mx-auto px-5 md:px-8 py-8 md:py-10">
@@ -55,8 +56,9 @@
           <input id="job-salary-max" required min="0" max="10000000" aria-label="Salary max" name="salary_max" type="number" step="any" placeholder="95000" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
         </div>
         <div class="sm:col-span-2">
-          <label class="text-sm font-medium text-navy block mb-1.5" for="closing-date">Closing date <span class="text-ink/40 font-normal">(optional, if you want to stop before 30 days)</span></label>
-          <input id="closing-date" name="closing_date" type="date" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo sm:w-1/2">
+          <label class="text-sm font-medium text-navy block mb-1.5" for="closing-date">Closing date <span class="text-ink/40 font-normal">(optional, {{ closing_limits[1]|nice_date }} at the latest)</span></label>
+          <input id="closing-date" name="closing_date" type="date" min="{{ closing_limits[0] }}" max="{{ closing_limits[1] }}" aria-describedby="closing-help" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo sm:w-1/2">
+          <p id="closing-help" class="text-xs text-ink/50 mt-1">Your job is online for the days you pay for. Leave this empty to use all of them.</p>
         </div>
       </div>
     </div>
@@ -87,12 +89,13 @@
           <label for="job-skills" class="text-sm font-medium text-navy block mb-1.5">Key skills <span class="text-ink/40 font-normal">(comma separated)</span></label>
           <input id="job-skills" name="skills" type="text" placeholder="React, TypeScript, Figma" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
         </div>
-        {% for key, label in [('responsibilities', 'Responsibilities'), ('requirements', 'Requirements'), ('benefits', 'Benefits')] %}
+        {% for key, label, needed in [('responsibilities', 'Responsibilities', true), ('requirements', 'Requirements', true), ('benefits', 'Benefits', false)] %}
         <div class="sm:col-span-2">
-          <label class="text-sm font-medium text-navy block mb-1.5" for="job-{{ key }}">{{ label }} <span class="text-ink/40 font-normal">(optional, one per line)</span></label>
-          <textarea id="job-{{ key }}" name="{{ key }}" rows="3" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo"></textarea>
+          <label class="text-sm font-medium text-navy block mb-1.5" for="job-{{ key }}">{{ label }} <span class="text-ink/40 font-normal">({{ 'required' if needed else 'optional' }}, one per line)</span></label>
+          <textarea id="job-{{ key }}" name="{{ key }}" rows="3" {{ 'required' if needed }} class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo"></textarea>
         </div>
         {% endfor %}
+        <div class="sm:col-span-2">{{ questions_ui.editor(draft.questions if draft else [], max_questions) }}</div>
       </div>
     </div>
 
@@ -101,12 +104,20 @@
       <h2 class="font-display font-semibold text-lg text-navy mb-1">Review your job</h2>
       <p class="text-sm text-ink/50 mb-5">Check the details below. Use Back to change anything before you pay.</p>
       <dl id="review-summary" class="grid grid-cols-[140px_1fr] gap-x-4 gap-y-2 text-sm"></dl>
-      <div class="mt-6 rounded-2xl border-2 border-indigo bg-indigo/5 p-4 flex items-center justify-between">
-        <div>
-          <p class="font-display font-semibold text-navy">Job post</p>
-          <p class="text-xs text-ink/50 mt-0.5">Live for 30 days &middot; charged per job, every time you post</p>
-        </div>
-        <p class="font-display font-bold text-navy">A${{ job_price }} <span class="text-xs font-normal text-ink/50">AUD</span></p>
+      {% set chosen = request.args.get('package') if request.args.get('package') in job_plans|map(attribute='id')|list else job_plan.id %}
+      <div class="mt-6 space-y-3" role="radiogroup" aria-label="Job post">
+      {% for p in job_plans %}
+      <label class="rounded-2xl border-2 border-indigo bg-indigo/5 p-4 flex items-center justify-between gap-3 cursor-pointer">
+        <span class="flex items-center gap-3">
+          <input type="radio" name="package" value="{{ p.id }}" data-price="{{ p.price|money }}" {{ 'checked' if p.id == chosen }} class="{{ 'hidden' if job_plans|length == 1 }}">
+          <span>
+          <span class="block font-display font-semibold text-navy">{{ p.name }}</span>
+          <span class="block text-xs text-ink/50 mt-0.5">Live for {{ p.days|period }} &middot; charged per job, every time you post</span>
+          </span>
+        </span>
+        <span class="font-display font-bold text-navy whitespace-nowrap">A${{ p.price|money }} <span class="text-xs font-normal text-ink/50">AUD</span></span>
+      </label>
+      {% endfor %}
       </div>
     </div>
 
@@ -115,7 +126,7 @@
       <h2 class="font-display font-semibold text-lg text-navy mb-5">Payment</h2>
       <div class="bg-cream-dim rounded-xl p-4 mb-5 flex items-center justify-between">
         <span class="text-sm text-ink/60">Total due today</span>
-        <span class="font-display font-bold text-lg text-navy" id="payment-total">A${{ job_price }} AUD</span>
+        <span class="font-display font-bold text-lg text-navy" id="payment-total">A${{ job_price|money }} AUD</span>
       </div>
       <div class="rounded-xl border border-grey-line p-5 flex items-start gap-3">
         <span class="w-10 h-10 rounded-xl bg-indigo/10 flex items-center justify-center shrink-0"><i data-lucide="shield-check" class="w-5 h-5 text-indigo"></i></span>
@@ -140,7 +151,7 @@
       <span class="flex flex-wrap justify-end gap-2">
       <button type="button" id="wizard-draft" class="btn btn-outline hidden">Save in cart</button>
       <button type="button" id="wizard-next" class="btn btn-primary">Continue</button>
-      <button type="button" id="wizard-submit" class="btn btn-accent hidden">{{ ('Pay A$' ~ job_price ~ ' & Publish') if stripe_enabled else 'Publish Job' }}</button>
+      <button type="button" id="wizard-submit" data-stripe="{{ '1' if stripe_enabled }}" class="btn btn-accent hidden">{{ ('Pay A$' ~ job_price|money ~ ' & Publish') if stripe_enabled else 'Publish Job' }}</button>
       </span>
     </div>
   </form>
@@ -159,5 +170,6 @@
 
 {% endblock %}
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/questions.js') }}"></script>
 <script src="{{ url_for('static', filename='js/employer.js') }}"></script>
 {% endblock %}
