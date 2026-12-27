@@ -575,11 +575,14 @@ a.nx-premium-card:hover { transform: translateY(-2px); border-color: rgba(255,18
   .nx-topbar-logo img { min-width: 0; max-width: min(240px, 100%); }
   .nx-topbar .nx-user-chip { padding-right: 0.3rem; }
 }
+/* On tablets the search box needs the room of the slogan. */
+@media (max-width: 1023px) { .nx-topbar-logo a > span { display: none !important; } }
 .nx-top-search {
-  align-items: center; gap: 0.6rem; width: min(520px, 46vw); padding: 0.62rem 0.9rem; border-radius: 14px;
+  align-items: center; gap: 0.6rem; min-width: 0; width: min(520px, 46vw); padding: 0.62rem 0.9rem; border-radius: 14px;
   background: rgba(17,27,62,0.85); border: 1px solid var(--line); transition: border-color .2s ease, box-shadow .2s ease;
 }
 .nx-top-search:focus-within { border-color: rgba(43,224,190,0.6); box-shadow: 0 0 0 4px rgba(43,224,190,0.12); }
+.nx-top-search input { min-width: 0; }
 .nx-top-search input::-webkit-search-cancel-button { filter: invert(1); opacity: .5; }
 .nx-icon-btn { position: relative; width: 2.5rem; flex-shrink: 0; height: 2.5rem; border-radius: 12px; align-items: center; justify-content: center;
   color: var(--text-2); background: rgba(255,255,255,0.04); border: 1px solid var(--line); transition: all .18s ease; }

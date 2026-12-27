@@ -220,6 +220,9 @@ def sign_in(email, password):
         _start_session(emp["id"])
         return emp, {}
     except Exception as exc:
+        if ac.service_down(exc):
+            current_app.logger.error("Login is not available (%s)", type(exc).__name__)
+            return None, {"form": ac.UNAVAILABLE}
         ac.record_failure(key)
         if getattr(exc, "code", None) == "email_not_confirmed":       # only said after a correct password
             ac.resend_confirmation(email, _confirm_link())

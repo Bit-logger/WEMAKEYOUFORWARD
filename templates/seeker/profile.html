@@ -210,7 +210,7 @@
             {{ text_field('headline', 'Headline', values.headline, errors, placeholder='e.g. Software Developer', maxlength=80, icon='badge', hint='Your current or target role. Used for job matching.') }}
             {{ text_field('phone', 'Phone number', values.phone, errors, type='tel', autocomplete='tel', placeholder='e.g. 0412 345 678', inputmode='tel', icon='phone') }}
             <div class="nx-field sm:col-span-2">
-              <label class="nx-label">Where are you based? * <span class="text-cream/45 font-normal">(any country)</span></label>
+              <label class="nx-label">Where are you based? *</label>
               <div data-geo-cascade data-name="location" data-value="{{ values.location }}" data-input-class="nx-input"></div>
               {% if errors.location %}<p class="nx-error">{{ errors.location }}</p>{% endif %}
             </div>
@@ -295,12 +295,12 @@
             </div>
             <div class="nx-field">
               <label class="nx-label" for="pref_location">Preferred location</label>
-              <input class="nx-input" id="pref_location" name="pref_location" data-geo-search value="{{ values.pref_location }}" placeholder="Type a city or country, e.g. Hyd, Mel, Berlin">
+              <input class="nx-input" id="pref_location" name="pref_location" data-geo-search value="{{ values.pref_location }}" placeholder="Type a city, e.g. Mel, Syd">
             </div>
             <div class="nx-field sm:col-span-2">
               <label class="inline-flex items-start gap-2 text-sm text-cream/80 cursor-pointer">
                 <input type="checkbox" name="visible_to_employers" {% if values.visible_to_employers %}checked{% endif %} class="mt-1">
-                <span><b class="text-white">Let employers find me</b> — show my headline, skills and location in employer candidate search (your email and phone stay private).</span>
+                <span><b class="text-white">Let employers find me</b> — show my headline, skills and location in employer candidate search (your email and phone stay private). They can also invite you to apply.</span>
               </label>
             </div>
             <div class="nx-field">
@@ -313,11 +313,11 @@
             </div>
             <div class="nx-field">
               <label class="nx-label" for="linkedin">LinkedIn <span class="nx-opt">(Optional)</span></label>
-              <input class="nx-input" id="linkedin" name="linkedin" type="url" value="{{ values.linkedin }}" placeholder="https://linkedin.com/in/…">
+              <input class="nx-input" id="linkedin" name="linkedin" type="text" inputmode="url" value="{{ values.linkedin }}" placeholder="https://linkedin.com/in/…">
             </div>
             <div class="nx-field">
               <label class="nx-label" for="portfolio">Portfolio / website <span class="nx-opt">(Optional)</span></label>
-              <input class="nx-input" id="portfolio" name="portfolio" type="url" value="{{ values.portfolio }}" placeholder="https://…">
+              <input class="nx-input" id="portfolio" name="portfolio" type="text" inputmode="url" value="{{ values.portfolio }}" placeholder="https://…">
             </div>
           </div>
           <button type="submit" class="btn btn-primary mt-5"><i data-lucide="save" class="w-4 h-4"></i>Save additional details</button>

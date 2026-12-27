@@ -15,6 +15,17 @@
   const norm = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9+#.\s]/g, ' ').replace(/\s+/g, ' ').trim();
   const tokens = text => norm(text).split(' ').filter(Boolean);
   const SYNONYMS = opts.synonyms || {};     // the same list the job alerts use (job_alerts.py)
+  const STATES = opts.states || {};         // both names of a state, the same list too
+  function placeMatches(job) {              // the same rules as place_matches in job_alerts.py
+    const words = tokens(state.location), first = norm(state.location.split(',')[0]);
+    if (!words.length) return true;
+    let place = ` ${norm(job.location)} `;
+    const extra = Object.entries(STATES).filter(([code, name]) => place.includes(` ${code} `) || place.includes(` ${name} `))
+      .map(([code, name]) => `${code} ${name} australia`);
+    place += `${extra.join(' ')} ${norm(job.mode)} `;
+    const found = text => place.includes(Object.hasOwn(STATES, text) ? ` ${text} ` : ` ${text}`);
+    return Boolean(first && found(first)) || words.every(found);
+  }
   function tokenScore(title, tok, last) {
     const words = title.split(' ');
     if (words.includes(tok)) return 6;
@@ -35,11 +46,7 @@
 
   function matches(job) {
     if (tokens(state.keyword).length && relevance(job) < 0) return false;
-    if (state.location.trim()) {
-      const loc = norm(job.location) + ' ' + norm(job.mode);
-      const first = norm(state.location.split(',')[0]);
-      if (!(first && loc.includes(first)) && !tokens(state.location).every(t => loc.includes(t))) return false;
-    }
+    if (!placeMatches(job)) return false;
     if (state.type && job.type !== state.type) return false;
     if (state.experience && job.experience !== state.experience) return false;
     if (state.modes.size && !state.modes.has(job.mode)) return false;
@@ -238,7 +245,7 @@
     $('#discover-more-toggle').addEventListener('click', () => { const panel = $('#discover-more-panel'); panel.hidden = !panel.hidden; $('#discover-more-toggle').setAttribute('aria-expanded', String(!panel.hidden)); });
     $('#discover-clear-filters').addEventListener('click', clearFilters); $('#discover-empty-clear').addEventListener('click', clearFilters);
     $('#discover-create-alert')?.addEventListener('click', createAlert);
-    $('#discover-view-categories').addEventListener('click', event => { event.preventDefault(); $('#discover-more-panel').hidden = false; $('#discover-more-toggle').setAttribute('aria-expanded','true'); });
+    $('#discover-view-categories').addEventListener('click', event => { event.preventDefault(); $('#discover-more-panel').hidden = false; $('#discover-more-toggle').setAttribute('aria-expanded','true'); $('#discover-more-panel').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
     syncCategoryCounts(); render();
   });
 })();

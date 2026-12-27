@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Job Market' if demo_role == 'employer' else 'Discover Jobs' }} — JOBFLEX{% endblock %}
+{% block description %}Search open jobs by title, place, work type, experience and salary, and apply online on JOBFLEX.{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/pages-theme.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/applications-reference.css') }}">
@@ -21,7 +22,8 @@
     "jobTypes": {{ job_types | tojson }},
     "workModes": {{ work_modes | tojson }},
     "experienceLevels": {{ experience_levels | tojson }},
-    "synonyms": {{ synonyms | tojson }}
+    "synonyms": {{ synonyms | tojson }},
+    "states": {{ states | tojson }}
   }
 }
 </script>

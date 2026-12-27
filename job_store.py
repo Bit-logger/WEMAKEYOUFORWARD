@@ -13,8 +13,9 @@ from flask import g, has_app_context
 import au_time
 import auth_common
 import cv_files
-from db import get_db, schema_missing
+from db import delete_login, get_db, schema_missing
 import encryption
+import matching
 import profile_store
 import questions
 
@@ -459,6 +460,7 @@ def bulk_create_jobs(employer, company, jobs_list):
 def delete_employer_account(employer_id):
     """Permanently delete an employer, their company, jobs, and applications."""
     try:
+        email = (get_db().table("employers").select("email").eq("id", employer_id).limit(1).execute().data or [{}])[0].get("email")
         job_ids = [j["id"] for j in get_db().table("jobs").select("id").eq("employer_id", employer_id).execute().data or []]
         if job_ids:  # one query per table instead of two per job
             get_db().table("applications").delete().in_("job_id", job_ids).execute()
@@ -467,6 +469,7 @@ def delete_employer_account(employer_id):
         get_db().table("job_orders").delete().eq("employer_id", employer_id).execute()
         get_db().table("companies").delete().eq("employer_id", employer_id).execute()
         get_db().table("employers").delete().eq("id", employer_id).execute()
+        delete_login(email)
         _invalidate()
         return True, "Employer account deleted."
     except Exception as exc:
@@ -553,6 +556,7 @@ def candidates_for_employer(employer):
                 "interview_details": a.get("interview_details") or "",
                 "feedback": a.get("feedback") or "",
                 "has_cv": a["seeker_id"] in with_cv,
+                "match": matching.score_job(job, prof)[0] if prof else 0,
                 "avatar_initials": "".join(p[0] for p in name.split()[:2]).upper() or "?",
             })
         return out

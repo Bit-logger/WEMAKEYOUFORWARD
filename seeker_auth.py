@@ -99,11 +99,19 @@ def create_account(full_name, email, password):
     try:
         if store.get_seeker_by_email(email):
             return None, False, {"email": "An account with this email already exists. Log in instead."}
-        result = db.get_auth_client().auth.sign_up({
-            "email": email, "password": password, "options": {"data": {"full_name": full_name, "role": "seeker"}}})
-        if not getattr(result, "user", None):
+        try:
+            result = db.get_auth_client().auth.sign_up({
+                "email": email, "password": password, "options": {"data": {"full_name": full_name, "role": "seeker"}}})
+            has_login = ac.login_exists(result)
+        except Exception as exc:
+            if not ac.login_exists(exc=exc):
+                raise
+            result, has_login = None, True
+        if not has_login and not getattr(result, "user", None):
             return None, False, {"form": "The account could not be created. Please try again later."}
         seeker_id = store.create_seeker(email, full_name, password_hash=None)
+        if has_login:                   # no email is sent and the new password was not saved: say which one works
+            return None, False, {"form": ac.SAME_LOGIN}
         signed_in = bool(getattr(result, "session", None))
         if signed_in:
             _start_session(seeker_id)
@@ -172,6 +180,9 @@ def sign_in(email, password):
         _start_session(row["id"])
         return row, {}
     except Exception as exc:
+        if ac.service_down(exc):
+            current_app.logger.error("Login is not available (%s)", type(exc).__name__)
+            return None, {"form": ac.UNAVAILABLE}
         ac.record_failure(key)
         if getattr(exc, "code", None) == "email_not_confirmed":       # only said after a correct password
             ac.resend_confirmation(email, ac.external_url("seeker.login"))

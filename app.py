@@ -30,6 +30,7 @@ import cv_files
 import encryption
 import geo
 import inbox
+import insights
 import job_alerts
 import payments
 import price_plans
@@ -95,6 +96,7 @@ app.register_blueprint(payments.bp)
 app.register_blueprint(account.bp)
 app.register_blueprint(billing.bp)
 app.register_blueprint(inbox.bp)
+app.register_blueprint(insights.bp)
 app.register_blueprint(job_alerts.api_bp)
 app.register_blueprint(api.bp)
 app.register_blueprint(reviews.bp)
@@ -128,6 +130,10 @@ def current_role():
     if role == "admin" and not admin_auth.is_admin():
         return "guest"
     return role
+
+
+PUBLIC_PAGES = {"index", "jobs", "job_details", "companies", "company_jobs", "salary_guide_page", "career_resources",
+                "contact", "privacy", "terms"}
 
 
 @app.context_processor
@@ -165,6 +171,10 @@ def inject_globals():
         "site_text": site_content.page,                     # texts the admin can change
         "announcement": site_content.announcement,
         "demo_enabled": auth_common.demo_enabled(),
+        "this_year": datetime.now(au_time.ZONE).year,
+        # Only these pages get a search engine description and a public address: the admin address never does.
+        "public_page": _public_base() + request.path if request.endpoint in PUBLIC_PAGES else "",
+        "public_image": _public_base() + url_for("static", filename="images/jobflex-logo.png"),
     }
 
 
@@ -351,7 +361,7 @@ def jobs():
         experience_levels=data.EXPERIENCE_LEVELS,
         salary_label=data.salary_label,
         searches=job_alerts.for_seeker(current_seeker()["id"])[:3] if current_seeker() else [],
-        frequencies=job_alerts.FREQUENCIES, synonyms=job_alerts.SYNONYMS,
+        frequencies=job_alerts.FREQUENCIES, synonyms=job_alerts.SYNONYMS, states=job_alerts.STATES,
     )
 
 
@@ -482,6 +492,8 @@ def job_details(job_id):
         return render_template("404.html"), 404
     if job["status"] == "Approved" and not is_owner:
         job_store.add_view(job_id)
+        if me:
+            insights.remember_view(job_id)
     percent, cv = 0, None
     if me:
         percent = store.profile_completion(me, store.get_profile(me["id"]))[0]
@@ -504,7 +516,9 @@ def seeker_dashboard():
     matching_alerts = job_alerts.recent_matches(ctx["row"]["id"])
     return render_template("seeker_dashboard.html", **ctx, applications=apps, status_counts=counts,
                            saved=saved, statuses=store.APPLICATION_STATUSES,
-                           matching_alerts=matching_alerts, interviews=seeker_portal.upcoming_interviews(apps),
+                           insights=insights.for_seeker(ctx["row"]["id"], ctx["profile"], ctx["matches"], saved,
+                                                        {a["job_id"] for a in apps}),
+                           is_early=insights.is_early, matching_alerts=matching_alerts, interviews=seeker_portal.upcoming_interviews(apps),
                            resume_updated=store.format_date(ctx["resume"]["updated_at"]) if ctx["resume"] else "",
                            salary_label=data.salary_label)
 
@@ -536,6 +550,7 @@ def employer_dashboard():
         active_jobs=len(live_jobs),
         total_views=sum(j.get("views", 0) or 0 for j in my_jobs),
         total_apps=sum(j.get("applications_count", 0) or 0 for j in my_jobs),
+        performance=insights.ad_performance(my_jobs), waiting=insights.waiting(my_candidates),
         shortlisted=shortlisted, recent_applicants=recent_applicants, bulk_options=bulk_options)
 
 

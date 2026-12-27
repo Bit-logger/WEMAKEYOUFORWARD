@@ -3,6 +3,7 @@ Job-seeker portal: dashboard data, My Profile, My Applications, Resume Builder,
 Job Matches, and the JSON APIs behind Save / Apply.
 """
 import calendar
+import re
 from datetime import date, datetime, timezone
 from urllib.parse import urlparse
 
@@ -105,6 +106,18 @@ def _pad(rows, minimum, maximum, blank):
     rows = list(rows)[:maximum]
     target = min(maximum, max(minimum, len(rows) + 1))
     return rows + [dict(blank) for _ in range(target - len(rows))]
+
+
+def _link(value):
+    """People type linkedin.com/in/me: add the https:// for them."""
+    value = _t(value, 200)
+    return f"https://{value}"[:200] if value and re.match(r"[\w-]+(\.[\w-]+)+(/|$)", value) else value
+
+
+def _years(row):
+    """(start year, end year) of a job when both were typed with a year."""
+    found = [re.findall(r"\b(?:19|20)\d\d\b", row[key]) for key in ("start", "end")]
+    return (int(found[0][0]), int(found[1][-1])) if all(found) else (0, 0)
 
 
 def _valid_url(value):
@@ -212,7 +225,7 @@ def save_section(row, section, f):
             if not r["qualification"] or not r["institution"]:
                 errors["education"] = "Each entry needs a qualification and an institution."
             elif r["year"] and not (r["year"].isdecimal() and 1950 <= int(r["year"]) <= date.today().year + 6):
-                errors["education"] = "Use a 4-digit year, like 2024."
+                errors["education"] = f"Enter a year between 1950 and {date.today().year + 6}, like 2024."
         fields = {"education": rows}
 
     elif section == "skills":
@@ -231,6 +244,8 @@ def save_section(row, section, f):
         values.update(experience=rows, no_experience=no_exp)
         if any(not r["title"] or not r["company"] for r in rows):
             errors["experience"] = "Each role needs a job title and a company."
+        elif any(end < start for start, end in map(_years, rows)):
+            errors["experience"] = "A role can't end before it starts. Check the start and end dates."
         elif not rows and not no_exp:
             errors["experience"] = "Add a role, or tick “I don't have work experience yet”."
         fields = {"experience": rows, "no_experience": no_exp and not rows}
@@ -242,7 +257,7 @@ def save_section(row, section, f):
                       pref_work_mode=wm if wm in data.WORK_MODES else "",
                       pref_location=_t(f.get("pref_location"), 160),
                       work_rights=wr if wr in WORK_RIGHTS else "",
-                      linkedin=_t(f.get("linkedin"), 200), portfolio=_t(f.get("portfolio"), 200),
+                      linkedin=_link(f.get("linkedin")), portfolio=_link(f.get("portfolio")),
                       visible_to_employers=visible if isinstance(visible, bool) else values["visible_to_employers"])
         if not values["work_rights"]:
             errors["additional"] = "Choose your work rights."
@@ -250,7 +265,7 @@ def save_section(row, section, f):
             errors["additional"] = "Add at least one job preference so we can match you better."
         for key in ("linkedin", "portfolio"):
             if not _valid_url(values[key]):
-                errors["additional"] = "Links must start with https://"
+                errors["additional"] = "Enter a full link, like https://linkedin.com/in/your-name."
         fields = {k: values[k] for k in ("pref_job_type", "pref_work_mode", "pref_location", "work_rights",
                                          "linkedin", "portfolio", "visible_to_employers")}
 

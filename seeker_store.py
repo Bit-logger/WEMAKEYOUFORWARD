@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import cv_files
 import encryption as enc
 import profile_store
-from db import get_db
+from db import delete_login, get_db
 
 log = logging.getLogger(__name__)
 
@@ -91,9 +91,11 @@ def delete_seeker_account(seeker_id):
     try:
         cv_files.delete(seeker_id)          # first: if the file cannot be removed, nothing else is
         db = get_db()
+        email = (_one("seekers", id=seeker_id) or {}).get("email")
         for table in ("saved_jobs", "applications", "seeker_resumes", "seeker_profiles"):
             db.table(table).delete().eq("seeker_id", seeker_id).execute()
         db.table("seekers").delete().eq("id", seeker_id).execute()
+        delete_login(email)
         return True
     except Exception as exc:
         log.error("Failed to delete seeker %s: %s", seeker_id, exc)
@@ -275,6 +277,20 @@ def format_date(value):
 
 
 # ---------------------------------------------------- candidate search --
+def display_names(ids):
+    """{seeker id: (name, initials)}. Only the name is read, so never password hashes or contact details."""
+    try:
+        rows = get_db().table("seekers").select("id,full_name").in_("id", ids).execute().data or [] if ids else []
+        names = {s["id"]: enc.decrypt_row("seekers", s).get("full_name") or "" for s in rows}
+    except Exception:
+        names = {}
+    out = {}
+    for i in ids:
+        name = names.get(i, "").strip() or "Job seeker"
+        out[i] = (name, _initials(name.split(), "?"))
+    return out
+
+
 def search_candidates(keyword="", location="", limit=12, offset=0):
     """Employer-side candidate search across all countries. Only profiles that opted in (visible_to_employers)
     are returned and no contact details are exposed (email / phone stay private)."""
@@ -308,18 +324,13 @@ def search_candidates(keyword="", location="", limit=12, offset=0):
         roles = profile_store.load(ids)     # with the work experience, which the search itself does not need
     except Exception:
         roles = {}
-    try:  # only the name is shown, so never load password hashes or contact details
-        rows = get_db().table("seekers").select("id,full_name").in_("id", ids).execute().data or []
-        names = {s["id"]: enc.decrypt_row("seekers", s) for s in rows}
-    except Exception:
-        names = {}
+    names = display_names(ids)
 
     out = []
     for p in page:
-        name = ((names.get(p["seeker_id"]) or {}).get("full_name") or "").strip() or "Job seeker"
-        parts = [x for x in name.split() if x]
+        name, initials = names[p["seeker_id"]]
         out.append({
-            "id": p["seeker_id"], "name": name, "initials": _initials(parts, "?"),
+            "id": p["seeker_id"], "name": name, "initials": initials,
             "headline": p.get("headline") or "", "location": p.get("location") or "",
             "skills": [str(x) for x in p["skills"]][:8], "work_rights": p.get("work_rights") or "",
             "pref_work_mode": p.get("pref_work_mode") or "", "pref_job_type": p.get("pref_job_type") or "",
