@@ -14,6 +14,22 @@
     </div>
   </div>
 
+  {% if services_due %}
+  <section class="card p-5 mb-8" aria-label="Services that need attention">
+    <h2 class="font-display font-semibold text-navy mb-3">Renew or upgrade soon</h2>
+    <ul class="space-y-3">
+      {% for s in services_due %}
+      <li class="flex flex-wrap items-center justify-between gap-3">
+        <span class="min-w-0 text-sm text-navy"><strong>{{ s.name }}</strong>{% if s.due_label %} · {{ s.due_label }}{% endif %}
+          <span class="chip {{ 'chip-rose' if s.state == 'late' else 'chip-amber' }}">{% if s.state == 'missing' %}Date missing{% elif s.days < 0 %}Date passed{% elif s.days == 0 %}Today{% else %}{{ s.days }} day{{ '' if s.days == 1 else 's' }} left{% endif %}</span></span>
+        <span class="flex flex-wrap gap-2"><a href="{{ admin_base }}/services#service-{{ s.id }}" class="btn btn-outline btn-sm">See steps</a>
+        <a href="{{ s.link }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Payment page</a></span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
   <!-- Platform setting: where locations can be searched -->
   {% if can('settings.manage') %}
   <div class="card p-5 mb-8 flex items-center justify-between flex-wrap gap-4" id="location-scope-card">

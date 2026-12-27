@@ -38,6 +38,8 @@ If the website goes live first, it keeps working, but payments cannot be listed 
 | Website texts | Home, contact and footer, announcement, privacy, terms | `content.manage` | yes |
 | Reviews | Read, publish, hide company reviews | `reviews.manage` | no |
 | Reviews: delete | Remove a review | `reviews.manage` | yes |
+| Services: see | Services, end dates, links and steps | `services.manage` | no |
+| Services: add, edit, remove | Change the reminder list | `services.manage` | yes |
 
 The main admin has every permission. Other admins need the new ones ticked on the Administrators page.
 
@@ -56,6 +58,8 @@ The main admin has every permission. Other admins need the new ones ticked on th
 - Company reviews (`supabase/migration_009_questions_reviews.sql` needed): only people who applied to the company can write
   one. It is shown after an admin publishes it, without the writer's name. A changed review waits for the admin again.
   When someone reports a review, it appears under the reports on the dashboard.
+- Services is a reminder list. It never pays, renews or sends an email. The dashboard warns 30 days before a date. After a
+  renewal, type the next date. No SQL file is needed. Never type passwords there.
 - Questions for applicants: change them on the job's edit page. Answers already given keep the old wording.
 
 ## For developers

@@ -82,6 +82,7 @@ PERMISSIONS = {
     "prices.manage": "Create, change and delete prices",
     "content.manage": "Change the texts on the website",
     "reviews.manage": "Publish, hide and delete company reviews",
+    "services.manage": "See and change the list of services and renewal dates",
     "settings.manage": "Change platform settings",
     "audit.view": "View the admin audit log",
     "admins.manage": "Create access links and manage administrators (main admins only)",

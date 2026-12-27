@@ -1,4 +1,4 @@
-"""Admin pages and APIs: payments, plans, jobs, applications, prices, website texts and company reviews.
+"""Admin pages and APIs: payments, plans, jobs, applications, prices, website texts, company reviews and services.
 
 Pages live under the secret admin address. APIs live under /api/admin/ and are protected in app.guard_admin_area():
 signed-in admin, CSRF token, the permission in API_RULES and - where the second value is True - a fresh passkey check.
@@ -20,6 +20,7 @@ import payments
 import price_plans
 import questions
 import reviews
+import services
 import site_content
 from db import schema_missing
 
@@ -41,6 +42,9 @@ API_RULES = {
     "adminmanage.api_content_reset": ("content.manage", True),
     "adminmanage.api_review_status": ("reviews.manage", False),
     "adminmanage.api_review_delete": ("reviews.manage", True),
+    "adminmanage.api_service_create": ("services.manage", True),
+    "adminmanage.api_service_update": ("services.manage", True),
+    "adminmanage.api_service_delete": ("services.manage", True),
 }
 
 
@@ -96,7 +100,8 @@ def create_blueprint(admin_path):
                 form = request.get_json(silent=True)
                 try:
                     out = fn(form if isinstance(form, dict) else {}, *args, **kw)
-                except (rec.FormError, price_plans.PriceError, site_content.ContentError) as exc:
+                except (rec.FormError, price_plans.PriceError, site_content.ContentError,
+                        services.ServiceError) as exc:
                     return jsonify({"ok": False, "error": str(exc), "field": exc.field}), 400
                 except HTTPException:
                     raise
@@ -184,6 +189,10 @@ def create_blueprint(admin_path):
         return show("reviews", rows=rows, total=total, page=number, pages=rec.pages(total), which=which,
                     filters={**reviews.STATUSES, "": "All"}, ratings=reviews.RATINGS)
 
+    @page("/services", "services.manage")
+    def services_page():
+        return show("services", rows=services.services(fresh=True), states=services.STATES)
+
     @page("/content", "content.manage")
     def content_page():
         return show("content", groups=site_content.GROUPS, changed=site_content.changed)
@@ -208,6 +217,22 @@ def create_blueprint(admin_path):
     @api("/reviews/<int:review_id>/delete")
     def api_review_delete(form, review_id):
         return reviews.delete(review_id) and {"message": "Review deleted."}
+
+    @api("/services")
+    def api_service_create(form):
+        service_id = services.create(form)
+        _note(service_id=service_id)
+        return {"message": "Service added.", "id": service_id}
+
+    @api("/services/<service_id>")
+    def api_service_update(form, service_id):
+        done = services.update(service_id, form)
+        _note(due=str(form.get("due"))[:10])
+        return done and {"message": "Service saved."}
+
+    @api("/services/<service_id>/delete")
+    def api_service_delete(form, service_id):
+        return services.delete(service_id) and {"message": "Removed from the list."}
 
     @api("/jobs")
     def api_job_create(form):
