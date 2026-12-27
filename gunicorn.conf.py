@@ -10,9 +10,11 @@ workers = int(os.environ.get("WEB_CONCURRENCY") or 4)
 threads = 8
 timeout = 60                    # the AI calls answer within 35 seconds or give up
 graceful_timeout = 30
-keepalive = 5
-max_requests = 2000             # recycle workers now and then (guards against slow memory leaks)
-max_requests_jitter = 200
+# Azure's front end keeps connections open and uses them again (idle limit about 4 minutes). If this server closes one
+# first, the next request on it fails with a 502. So keep them open longer than Azure does.
+keepalive = 250
+max_requests = 20000            # recycle workers now and then (guards against slow memory leaks)
+max_requests_jitter = 4000      # never both workers at the same moment
 worker_tmp_dir = "/dev/shm" if os.path.isdir("/dev/shm") else None  # nosec B108 - avoids stalls on slow disks
 errorlog = "-"
 accesslog = None                # addresses can contain private codes; Application Insights records requests without them

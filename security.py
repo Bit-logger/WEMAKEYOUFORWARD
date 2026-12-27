@@ -4,7 +4,9 @@ from functools import wraps
 import os
 import secrets
 import time
-from flask import abort, g, request, current_app
+from urllib.parse import quote, urlsplit
+
+from flask import abort, current_app, g, redirect, request
 
 _hits = defaultdict(deque)
 
@@ -80,6 +82,15 @@ def install_security(app, admin_prefix=None):
         host_no_port = host.split(":")[0] if ":" in host else host
         if host not in allowed and host_no_port not in allowed:
             abort(400)
+
+    @app.before_request
+    def one_address():
+        """www.jobflex.com.au -> jobflex.com.au: one address for search engines, logins and passkeys."""
+        main = urlsplit(os.environ.get("PUBLIC_BASE_URL", "").strip()).netloc.lower()
+        if main and request.host.lower() == "www." + main and request.method in ("GET", "HEAD") \
+                and request.path != "/healthz":
+            query = request.query_string.decode("latin-1")
+            return redirect(f"https://{main}{quote(request.path)}{'?' + query if query else ''}", 301)
 
     @app.before_request
     def refuse_cross_site_changes():

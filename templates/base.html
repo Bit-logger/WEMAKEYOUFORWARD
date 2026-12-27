@@ -61,7 +61,7 @@
 
 <!-- Opening splash: logo animation for 5 seconds (once per browser session), then the app opens -->
 <div id="jf-splash" role="status" aria-label="Loading JOBFLEX">
-  <div class="jf-splash-logo"><img src="{{ url_for('static', filename='images/jobflex-logo.png') }}" alt="JOBFLEX"></div>
+  <div class="jf-splash-logo"><img src="{{ url_for('static', filename='images/jobflex-logo.webp') }}" alt="JOBFLEX"></div>
   <div class="jf-splash-bar"><i></i></div>
   <div class="jf-splash-tag">Your next career awaits</div>
 </div>
@@ -82,14 +82,14 @@
 {% macro brand(size='md') %}
   <a href="{{ url_for('index') }}" class="flex items-center gap-2.5 shrink-0 group select-none" aria-label="JOBFLEX home">
     {% if size == 'foot' %}
-      <img src="{{ url_for('static', filename='images/jobflex-logo.png') }}" alt="JOBFLEX — Your next career awaits" class="h-28 w-auto max-w-[380px] object-contain transition-transform duration-200 group-hover:scale-[1.02]" loading="lazy">
+      <img src="{{ url_for('static', filename='images/jobflex-logo.webp') }}" alt="JOBFLEX — Your next career awaits" class="h-28 w-auto max-w-[380px] object-contain transition-transform duration-200 group-hover:scale-[1.02]" loading="lazy">
     {% elif size == 'side' %}
-      <img src="{{ url_for('static', filename='images/jobflex-logo.png') }}" alt="JOBFLEX — Your next career awaits" class="h-[5.5rem] w-auto max-w-[248px] object-contain transition-transform duration-200 group-hover:scale-[1.03]" loading="eager">
+      <img src="{{ url_for('static', filename='images/jobflex-logo.webp') }}" alt="JOBFLEX — Your next career awaits" class="h-[5.5rem] w-auto max-w-[248px] object-contain transition-transform duration-200 group-hover:scale-[1.03]" loading="eager">
     {% elif size == 'pub' %}
-      <img src="{{ url_for('static', filename='images/jobflex-logo-horizontal.png') }}" alt="JOBFLEX" class="h-[4.5rem] w-auto max-w-[300px] object-contain transition-transform duration-200 group-hover:scale-[1.03]" loading="eager">
+      <img src="{{ url_for('static', filename='images/jobflex-logo-horizontal.webp') }}" alt="JOBFLEX" class="h-[4.5rem] w-auto max-w-[300px] object-contain transition-transform duration-200 group-hover:scale-[1.03]" loading="eager">
       <span class="hidden md:block lg:hidden xl:block border-l border-white/20 pl-3 text-[12px] font-bold uppercase tracking-[.2em] text-cream/80 leading-tight">Your next career<br>awaits</span>
     {% else %}
-      <img src="{{ url_for('static', filename='images/jobflex-logo-horizontal.png') }}" alt="JOBFLEX" class="h-14 w-auto max-w-[240px] object-contain transition-transform duration-200 group-hover:scale-[1.03]" loading="eager">
+      <img src="{{ url_for('static', filename='images/jobflex-logo-horizontal.webp') }}" alt="JOBFLEX" class="h-14 w-auto max-w-[240px] object-contain transition-transform duration-200 group-hover:scale-[1.03]" loading="eager">
       {% if size == 'top' %}<span class="hidden sm:block border-l border-white/20 pl-2.5 text-[11px] font-bold uppercase tracking-[.18em] text-cream/75 leading-tight">Your next career<br>awaits</span>{% endif %}
     {% endif %}
   </a>

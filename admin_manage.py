@@ -130,8 +130,9 @@ def create_blueprint(admin_path):
         which = which if which in rec.PLAN_FILTERS else ""
         jobs = rec.job_plans()
         counts = {k: sum(1 for r in jobs if not k or r["state"] == k) for k in rec.PLAN_FILTERS}
-        return show("plans", filters=rec.PLAN_FILTERS, which=which, counts=counts,
-                    jobs=[r for r in jobs if not which or r["state"] == which])
+        rows, number = [r for r in jobs if not which or r["state"] == which], _page_number()
+        return show("plans", filters=rec.PLAN_FILTERS, which=which, counts=counts, page=number, pages=rec.pages(len(rows)),
+                    jobs=rows[(number - 1) * rec.PAGE_SIZE:number * rec.PAGE_SIZE])
 
     @page("/find-seeker", "applications.manage", methods=["POST"])
     def find_seeker():

@@ -30,4 +30,5 @@
 {% block manage %}
 {{ ui.tabs(filters, which, counts) }}
 {{ table(jobs, 'Job ad', admin_base ~ '/jobs/' if can('jobs.edit') else '') }}
+{{ ui.pager(page, pages, {'show': which}) }}
 {% endblock %}

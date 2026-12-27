@@ -54,7 +54,7 @@ Run the tests (no keys or database needed, they use an offline copy): `pip insta
 `python -m pytest tests`
 
 Accounts, jobs, applications, messages, alerts and payments are stored in Supabase. Run the files in `supabase/` in number
-order, up to `migration_010_profile_tables.sql`.
+order, up to `migration_011_indexes.sql`.
 
 ## Job seeker accounts (real authentication)
 

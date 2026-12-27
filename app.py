@@ -46,6 +46,7 @@ import services
 import settings_store
 import site_content
 import validators as v
+import compression
 import excel_service
 import security
 import seeker_store as store
@@ -75,6 +76,7 @@ app.config.update(
 app.wsgi_app = client_ip.ClientIPMiddleware(app.wsgi_app)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
+compression.install(app, "/" + admin_auth.url_path())       # first, so that it runs after all the others
 db.init_app(app)
 security.install_security(app, admin_prefix="/" + admin_auth.url_path())
 
@@ -626,6 +628,10 @@ def checkout():
                            cancelled=request.args.get("cancelled") == "1")
 
 
+APPLICANTS_SHOWN = 50       # in each column; "Show more" adds as many again
+ADMIN_JOBS_SHOWN = 50       # on the dashboard, waiting jobs first; the Jobs page has all of them
+
+
 @app.route("/applicants")
 @employer_required
 def applicants():
@@ -634,7 +640,13 @@ def applicants():
     if job:
         mine = [c for c in mine if c["job_id"] == job["id"]]
     grouped = {s: [c for c in mine if c["stage"] == s] for s in job_store.STAGES}
-    return render_template("applicants.html", grouped=grouped, stages=job_store.STAGES, candidates=mine,
+    raw = request.args.get("show", "")
+    show = max(APPLICANTS_SHOWN, int(raw)) if raw.isascii() and raw.isdigit() and len(raw) < 6 else APPLICANTS_SHOWN
+    counts = {s: len(people) for s, people in grouped.items()}
+    grouped = {s: people[:show] for s, people in grouped.items()}      # the newest of each column
+    return render_template("applicants.html", grouped=grouped, counts=counts, stages=job_store.STAGES,
+                           candidates=[c for people in grouped.values() for c in people],
+                           show_more=show + APPLICANTS_SHOWN if max(counts.values()) > show else 0,
                            only_job=job if mine else None)
 
 
@@ -663,7 +675,9 @@ def admin():
             pass
     return render_template("admin.html", stats=stats, live_jobs=live_jobs,
                             pending_jobs=pending_jobs, rejected_jobs=rejected_jobs,
-                            all_jobs=every_job, reports=job_store.reports(), revenue=stats["revenue_month"],
+                            all_jobs=(pending_jobs + [j for j in every_job if j["status"] != "Pending"])[:ADMIN_JOBS_SHOWN],
+                            jobs_total=len(every_job),
+                            applications_total=sum(j["applications_count"] for j in every_job), reports=job_store.reports(), revenue=stats["revenue_month"],
                             deletions=job_store.deletions(50) if can("audit.view") else [],
                             revenue_trend=job_store.revenue_by_month() if can("payments.view") else [],
                             seekers=seekers, employers=employers,
