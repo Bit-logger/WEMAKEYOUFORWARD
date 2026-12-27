@@ -456,6 +456,14 @@ table.nx-table tr:last-child td { border-bottom: none; }
 .resume-paper.tpl-minimal h1 { font-weight: 300; font-size: 1.9rem; }
 .resume-paper.tpl-minimal h2 { color: #0E9D85; letter-spacing: 0.2em; font-weight: 600; }
 .resume-paper.tpl-minimal .r-chip { background: #E4F7F2; color: #0E7A64; }
+.resume-paper { overflow-wrap: anywhere; }
+.resume-paper ul { list-style: disc; padding-left: 1.1rem; margin: 0.25rem 0 0; }
+.resume-paper [data-path] { border-radius: 3px; min-width: 2rem; }
+.resume-paper span[data-path] { display: inline-block; }
+.resume-paper [data-path]:hover { background: rgba(108,92,245,0.10); }
+.resume-paper [data-path]:focus { outline: 2px solid #6C5CF5; outline-offset: 2px; }
+.resume-paper [data-path]:empty::before { content: attr(data-hint); color: #7A7E92; font-weight: 400; }
+.resume-paper .r-add { color: #4A3BC4; font-size: 0.75rem; font-weight: 600; margin-right: 0.9rem; text-decoration: underline; }
 .tpl-option { border: 2px solid var(--grey-line); border-radius: 14px; padding: 0.75rem; cursor: pointer; background: #fff; transition: border-color .15s ease, box-shadow .15s ease; display: block; }
 .tpl-option:hover { border-color: #CFCBC0; }
 .tpl-option input:checked + .tpl-body { color: var(--navy); }
@@ -463,11 +471,19 @@ table.nx-table tr:last-child td { border-bottom: none; }
 .tpl-option:has(input:focus-visible) { outline: 2px solid var(--indigo); outline-offset: 2px; }
 
 @media print {
-  body * { visibility: hidden !important; }
-  #resume-sheet, #resume-sheet * { visibility: visible !important; }
-  #resume-sheet { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none !important; border-radius: 0 !important; margin: 0 !important; }
+  /* Only the resume is printed. The rest is removed, not just made invisible: it would leave empty pages. */
+  body:has(#resume-sheet) *:not(:has(#resume-sheet)):not(#resume-sheet):not(#resume-sheet *) { display: none !important; }
+  html:has(#resume-sheet), body:has(#resume-sheet), body *:has(#resume-sheet) {
+    display: block !important; position: static !important; width: auto !important; max-width: none !important; min-height: 0 !important;
+    height: auto !important; margin: 0 !important; padding: 0 !important; background: none !important; overflow: visible !important;
+    transform: none !important; animation: none !important; opacity: 1 !important; }
+  #resume-sheet { box-shadow: none !important; border: 0 !important; border-radius: 0 !important; margin: 0 !important; }
   .resume-paper.tpl-modern .r-head { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .resume-paper .r-chip { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #resume-sheet .r-add, #resume-sheet .is-empty { display: none !important; }
+  #resume-sheet [data-path]:empty::before { content: none; }
+  #resume-sheet li, #resume-sheet .r-item > p { break-inside: avoid; }
+  #resume-sheet h2, #resume-sheet .r-item > p { break-after: avoid; }
   @page { margin: 12mm; }
 }
 .chip-active { background: var(--indigo); color: #fff; border-color: transparent; }

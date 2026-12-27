@@ -3,6 +3,8 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest import mock
 
+import json
+import re
 import pytest
 
 import app as app_module
@@ -88,16 +90,20 @@ def test_skills_depend_on_the_role(ctx):
         assert role_skills.for_role(role)[:3] == role_skills._ROLES[role][:3]
 
 
+def shown(page):
+    return json.loads(re.search(r'id="resume-data">(.*?)</script>', page)[1])["shown"]
+
+
 def test_resume_follows_the_target_role(seeker, ctx):
     store.save_profile_fields(1, **PROFILE)
     answer = post(seeker, "/api/seeker/resume", {"summary": "x", "target_role": "Python Developer"}).get_json()["resume"]
     assert {"Python", "Flask", "Docker"} <= set(answer["role_skills_found"]) and "Django" in answer["role_skills_missing"]
     page = seeker.get("/seeker/resume").get_data(as_text=True)
-    assert '<p id="r-key-skills"><span class="r-chip">Python</span> <span class="r-chip">Flask</span> </p>' in page
+    assert shown(page)["skills"][:2] == ["Python", "Flask"]                 # the skills of the role come first
     assert "Python Developer with experience as Developer at Acme. Skilled in Python and Flask. BSc from RMIT." in page
     post(seeker, "/api/seeker/resume", {"summary": "x", "target_role": "Data Analyst"})
     page = seeker.get("/seeker/resume").get_data(as_text=True)
-    assert "Power BI" in page and '<p id="r-key-skills"><span class="r-chip">Python</span> <span class="r-chip">Excel</span> </p>' in page
+    assert "Power BI" in page and shown(page)["skills"][:2] == ["Python", "Excel"]
     post(seeker, "/api/seeker/resume", {"summary": "y"})                    # role not sent: kept
     assert store.get_resume(1)["target_role"] == "Data Analyst"
 
@@ -109,7 +115,7 @@ def test_check_names_the_skills_of_the_role(seeker, monkeypatch):
     assert report["role_have"] == ["Python", "Flask"] and "Django" in report["role_missing"]
     nurse = seeker.post("/api/seeker/resume/analyze", data={**form, "target_role": "Nurse"},
                         headers={"X-CSRF-Token": "tok"}).get_json()["report"]
-    assert nurse["ats_score"] < report["ats_score"] and not nurse["role_have"]
+    assert not nurse["role_have"] and "ats_score" not in nurse
 
 
 # ------------------------------------------------------ profile tables --

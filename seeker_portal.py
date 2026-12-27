@@ -7,11 +7,12 @@ import re
 from datetime import date, datetime, timezone
 from urllib.parse import urlparse
 
-from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, Response, flash, jsonify, redirect, render_template, request, url_for
 
 import cv_files
 import data
 import groq_service
+import resume_builder
 import role_skills
 import inbox
 import job_store
@@ -317,8 +318,12 @@ def save_resume(seeker_id, f):
     template = f.get("template")
     if template not in [t["id"] for t in store.RESUME_TEMPLATES]:
         template = "modern"
-    store.save_resume(seeker_id, template, _t(f.get("summary"), 600),
-                      _t(f.get("target_role"), 120) if "target_role" in f else None)
+    content = None                      # not sent: keep the saved one; "" goes back to the resume from the profile
+    if isinstance(f.get("content"), (str, dict)):
+        content = resume_builder.clean(f["content"]) or ""
+    summary = content["summary"] if content else _t(f.get("summary"), 600)
+    return store.save_resume(seeker_id, template, summary, _t(f.get("target_role"), 120) if "target_role" in f else None,
+                             content)
 
 
 def target_role(profile, saved):
@@ -333,15 +338,22 @@ def resume():
     profile = store.get_profile(row["id"])
     existing = store.get_resume(row["id"])
     if request.method == "POST":
-        save_resume(row["id"], request.form)
+        if not save_resume(row["id"], request.form):
+            flash("Your changes to the resume could not be saved. Please download it, and try again later.", "error")
+            return redirect(url_for("seeker.resume"))
         saved = store.get_resume(row["id"])
         status = store.resume_status(row, profile, saved)
         flash("Resume saved. It's now used for job matching." if status == "Completed"
               else "Resume saved. Complete the checklist to finish it.", "success")
         return redirect(url_for("seeker.resume"))
     current = existing or {"template": "modern", "summary": "", "updated_at": ""}
+    role = target_role(profile, existing)
+    own = resume_builder.clean((existing or {}).get("content") or "")
+    from_profile = resume_builder.from_profile(row, profile, existing, role)
     return render_template(
-        "seeker/resume.html", fit=role_skills.for_profile(target_role(profile, existing), profile), row=row, profile=profile, resume=existing, current=current, cv=_saved_cv(row["id"]),
+        "seeker/resume.html", fit=role_skills.for_profile(role, profile), resume=existing, current=current,
+        shown=own or from_profile, from_profile=from_profile, edited=bool(own), has_facts=bool(resume_builder.facts(profile)),
+        cv=_saved_cv(row["id"]),
         templates=store.RESUME_TEMPLATES, status=store.resume_status(row, profile, existing),
         requirements=store.resume_requirements(row, profile, existing),
         updated_label=store.format_date(existing["updated_at"]) if existing else "")
@@ -392,38 +404,77 @@ def _too_many_ai_calls():
     return security.too_often(("ai", current_seeker()["id"]), 10)
 
 
-@api_bp.post("/api/seeker/resume/analyze")
-@seeker_required
-def api_resume_analyze():
-    target_role = (request.form.get("target_role") or "").strip()
-    resume_text = (request.form.get("resume_text") or "").strip()
-
+def _resume_input():
+    """(form, text of the uploaded file and of the box). Raises cv_files.CVError when the file cannot be used."""
+    form = request.get_json(silent=True) or request.form
+    typed, extracted = v.text(form, "resume_text").strip(), ""
     file = request.files.get("resume_file")
     if file and file.filename:
         try:
             _kind, extracted = cv_files.extract_text(file.stream.read(cv_files.MAX_BYTES + 1), file.filename)
-        except cv_files.CVUnreadable as exc:
-            if not resume_text:                     # otherwise carry on with the pasted text
-                return jsonify({"ok": False, "error": str(exc)}), 400
-            extracted = ""
-        except cv_files.CVError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 400
-        if not extracted and not resume_text:
-            return jsonify({"ok": False, "error": "No text was found in this file (scanned image?). "
-                                                  "Paste your resume text instead."}), 400
-        resume_text = extracted or resume_text
+        except cv_files.CVUnreadable:
+            if not typed:                       # otherwise carry on with the typed text
+                raise
+        if not extracted and not typed:
+            raise cv_files.CVError("No text was found in this file (scanned image?). Paste the text of your resume instead.")
+    return form, "\n\n".join(x for x in (typed, extracted) if x)
 
-    if not resume_text:
-        return jsonify({"ok": False, "error": "Please upload a resume file or paste resume text."}), 400
 
+@api_bp.post("/api/seeker/resume/analyze")
+@seeker_required
+def api_resume_analyze():
+    """Written advice for an existing resume."""
+    try:
+        form, text = _resume_input()
+    except cv_files.CVError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    if not text:
+        return jsonify({"ok": False, "error": "Upload a resume or paste its text first."}), 400
     if _too_many_ai_calls():
         return jsonify({"ok": False, "error": AI_LIMIT}), 429
+    role = (v.text(form, "target_role").strip() or store.get_profile(current_seeker()["id"]).get("headline") or "")[:120]
+    return jsonify({"ok": True, "report": groq_service.review_resume(text, role, *role_skills.compare(role, text))})
+
+
+@api_bp.post("/api/seeker/resume/generate")
+@seeker_required
+def api_resume_generate():
+    """The AI writes a complete resume from the person's notes, their old resume and their profile. It is not saved here:
+    the person reads it first."""
+    try:
+        form, text = _resume_input()
+    except cv_files.CVError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
     row = current_seeker()
     profile = store.get_profile(row["id"])
-    target_role = (target_role or profile.get("headline") or "")[:120]
+    if form.get("use_profile") in (True, "1"):
+        text = "\n\n".join(x for x in (text, resume_builder.facts(profile)) if x)
+    if len(text) < 30:
+        return jsonify({"ok": False, "error": "Tell us a little about your work first: your jobs, what you did, your education "
+                                              "and your skills."}), 400
+    if _too_many_ai_calls():
+        return jsonify({"ok": False, "error": AI_LIMIT}), 429
+    role = (v.text(form, "target_role").strip() or profile.get("headline") or "")[:120]
+    try:
+        resume, questions = groq_service.write_resume(text, role, v.text(form, "job_ad").strip())
+    except groq_service.AIUnavailable as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 503
+    check = resume_builder.to_check(resume, f"{text}\n{role}")
+    own = resume_builder.from_profile(row, profile, None, role)
+    resume.update(name=own["name"], contact=own["contact"])
+    return jsonify({"ok": True, "resume": resume, "check": check, "questions": questions})
 
-    report = groq_service.analyze_resume_ats(resume_text, target_role, *role_skills.compare(target_role, resume_text))
-    return jsonify({"ok": True, "report": report, "resume_text": resume_text})
+
+@api_bp.post("/api/seeker/resume/word")
+@seeker_required
+def api_resume_word():
+    """The resume on the page as a Word file."""
+    body = request.get_json(silent=True) or {}
+    resume = resume_builder.clean(body.get("resume"))
+    if not resume:
+        return jsonify({"ok": False, "error": "Your resume is empty."}), 400
+    return Response(resume_builder.word(resume, v.text(body, "template")), mimetype=cv_files.MIME["docx"],
+                    headers={"Content-Disposition": 'attachment; filename="Resume.docx"', "Cache-Control": "no-store"})
 
 
 # ------------------------------------------------------------- CV file --
@@ -466,29 +517,10 @@ def cv_download():
     return redirect(target)
 
 
-@api_bp.post("/api/seeker/resume/optimize-ats")
-@seeker_required
-def api_resume_optimize():
-    data_payload = request.get_json(silent=True) or request.form
-    resume_text = v.text(data_payload, "resume_text").strip()
-    target_role = v.text(data_payload, "target_role").strip()
-
-    if not resume_text:
-        return jsonify({"ok": False, "error": "Resume text is required."}), 400
-
-    if _too_many_ai_calls():
-        return jsonify({"ok": False, "error": AI_LIMIT}), 429
-    target_role = (target_role or store.get_profile(current_seeker()["id"]).get("headline") or "")[:120]
-    try:
-        return jsonify({"ok": True, "optimized": groq_service.improve_resume(resume_text, target_role)})
-    except groq_service.AIUnavailable as exc:
-        return jsonify({"ok": False, "error": str(exc)}), 503
-
-
 @api_bp.post("/api/seeker/resume/apply-to-profile")
 @seeker_required
 def api_resume_apply_to_profile():
-    """Save the improved summary and add newly listed skills. Nothing the seeker already has is removed."""
+    """Save the summary and add newly listed skills. Nothing the seeker already has is removed."""
     data_payload = request.get_json(silent=True) or {}
     summary = v.clean_text(data_payload.get("summary"), 600)
     skills = data_payload.get("skills")

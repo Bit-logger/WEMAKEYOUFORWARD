@@ -1,4 +1,5 @@
 """Supabase-backed seeker accounts, profiles, resumes, applications and saved jobs."""
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -149,25 +150,30 @@ def get_resume(seeker_id):
     return _one("seeker_resumes", seeker_id=seeker_id)
 
 
-def save_resume(seeker_id, template, summary, target_role=None):
-    """target_role None keeps the saved one."""
-    values = enc.encrypt_row("seeker_resumes", {
-        "seeker_id": seeker_id, "template": template, "summary": summary, "updated_at": _now(),
-        **({} if target_role is None else {"target_role": target_role})})
-    try:
-        get_db().table("seeker_resumes").upsert(values, on_conflict="seeker_id").execute()
-    except Exception as exc:                # column missing until migration_010 has been run: save everything else
-        if "target_role" not in str(exc) or not values.pop("target_role", None):
-            raise
-        get_db().table("seeker_resumes").upsert(values, on_conflict="seeker_id").execute()
+def save_resume(seeker_id, template, summary, target_role=None, content=None):
+    """target_role / content None keep the saved ones. False: the content could not be saved (migration_012 is missing)."""
+    more = {"target_role": target_role, "content": content and json.dumps(content, ensure_ascii=False)}
+    values = enc.encrypt_row("seeker_resumes", {"seeker_id": seeker_id, "template": template, "summary": summary,
+                                                "updated_at": _now(), **{k: x for k, x in more.items() if x is not None}})
+    complete = True
+    while True:
+        try:
+            get_db().table("seeker_resumes").upsert(values, on_conflict="seeker_id").execute()
+            return complete
+        except Exception as exc:            # a column is missing until its migration has been run: save everything else
+            missing = next((c for c in more if c in values and f"'{c}'" in str(exc)), None)
+            if not missing:
+                raise
+            values.pop(missing)
+            complete = complete and not (missing == "content" and content)
 
 
 def reset_resume(seeker_id):
     """Clear the resume text and delete the saved CV file."""
     try:
         cv_files.delete(seeker_id)
-        get_db().table("seeker_resumes").update({"summary": "", "template": "modern", "updated_at": _now()}) \
-            .eq("seeker_id", seeker_id).execute()
+        if get_resume(seeker_id):
+            save_resume(seeker_id, "modern", "", content="")
         return True
     except Exception as exc:
         log.error("Failed to reset resume for seeker %s: %s", seeker_id, exc)

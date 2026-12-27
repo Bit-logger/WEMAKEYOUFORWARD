@@ -152,10 +152,10 @@ def _fallback(role, message, ctx, jobs):
     if role == "seeker":
         if jobs:
             return "Here are some open roles that match what you asked for. Open one to see details or apply."
-        if re.search(r"resume|cv|ats", t):
+        if re.search(r"\bresume|\bcv\b", t):
             return ("Resume tips: lead with a 2-line summary, quantify results (\"cut load time by 32%\"), mirror keywords from the job ad, "
                     "keep it to 1-2 pages with clear headings, and list skills your target role asks for. "
-                    "Open **Resume Studio** from the sidebar for an ATS score and an optimised version.")
+                    "Open **Resume Studio** from the sidebar to create a complete resume from your own words.")
         if re.search(r"interview|prepare|question", t):
             return ("Interview prep: research the company, prepare 3 STAR stories (Situation, Task, Action, Result), practise out loud, "
                     "and have 2 questions ready for the interviewer. **Interview Practice** in the sidebar gives you a day-by-day plan.")
@@ -241,7 +241,7 @@ def chat():
                  f"Matching live jobs found for this message:\n{job_lines}\n\nUser: {message}\nAssistant:"
         try:
             text, _err = groq_service.call_groq(prompt, system_prompt=_system_prompt(role, name, ctx),
-                                                temperature=0.4, max_tokens=400)
+                                                temperature=0.4, max_tokens=700)
             if text:
                 reply = text.strip()
         except Exception as exc:  # network / model problems must never break the widget
