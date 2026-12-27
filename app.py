@@ -39,6 +39,7 @@ import admin_manage
 import admin_routes
 import monitoring
 import runtime_config
+import services
 import settings_store
 import site_content
 import validators as v
@@ -628,6 +629,7 @@ def admin():
                             revenue_trend=job_store.revenue_by_month() if can("payments.view") else [],
                             seekers=seekers, employers=employers,
                             applications=job_store.admin_applications(60) if can("applications.manage") else [],
+                            services_due=services.due() if can("services.manage") else [],
                             location_scope=settings_store.location_scope(), location_scopes=settings_store.SCOPES,
                             me=admin_auth.public_admin(me), can=can, admin_base=f"/{ADMIN_PATH}")
 
