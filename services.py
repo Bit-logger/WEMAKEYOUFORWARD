@@ -33,7 +33,7 @@ def _s(id, name, purpose, plan, link, steps, started="", due="", action="", ends
             "started": started, "due": due, "action": action, "ends": ends, "checked": checked}
 
 
-# Dates given by the owner on 27 Dec 2026. checked=False: the admin still has to compare it with the service's own page.
+# Dates given by the owner on 27 Dec 2026.
 DEFAULTS = [
     _s("azure", "Microsoft Azure", "Runs the website. If it stops, jobflex.com.au is offline.",
        "Free account: 30 days of credit, then pay for what is used",
@@ -59,7 +59,7 @@ DEFAULTS = [
        "https://vip.ventraip.com.au/",
        ["Open the link and sign in to VIPcontrol.", "Open Domain Names and click jobflex.com.au.",
         "Read the expiry date and type it here.", "Switch Auto Renew on and check that the saved card is valid."],
-       "2026-12-17", "2027-01-17", "Check the expiry date in VIPcontrol, then renew the domain", checked=False, help_link="https://ventraip.com.au/support-centre/"),
+       "2026-12-17", "2027-12-17", "Renew the domain", help_link="https://ventraip.com.au/support-centre/"),
     _s("email", "VentraIP: email", "The mailbox that customers write to and that sends the website's emails.", "",
        "https://vip.ventraip.com.au/",
        ["Open the link and sign in to VIPcontrol.", "Open the email service of jobflex.com.au.",

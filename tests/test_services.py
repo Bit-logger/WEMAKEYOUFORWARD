@@ -23,15 +23,17 @@ def one(service_id):
 
 def test_the_built_in_list_shows_the_first_end_date_first(admin):
     html = admin.page("/services")
-    assert [s["id"] for s in services.services()][:4] == ["domain", "email", "azure", "supabase"]
-    assert "20 Jan 2027" in html and "24 days left" in html and "These dates are not checked yet" in html
+    assert [s["id"] for s in services.services()][:4] == ["email", "azure", "supabase", "domain"]
+    assert "20 Jan 2027" in html and "24 days left" in html and "17 Dec 2027 ·" in html and "355 days left" in html
     assert "https://supabase.com/dashboard/org/_/billing?panel=subscriptionPlan" in html and "Payment page" in html
     assert html.count('rel="noopener noreferrer"') >= len(services.DEFAULTS)     # the secret address never leaves as referrer
 
 
 def test_no_built_in_date_is_missing_but_an_empty_one_is_said(admin):
     assert "Date missing" not in admin.page("/services")
+    assert "These dates are not checked yet" not in admin.page("/services")
     sid = admin.post("/services", {**GOOD, "due": ""})["id"]
+    assert one(sid)["checked"] is False
     assert one(sid)["state"] == services.MISSING and "Date missing" in admin.page("")
 
 
