@@ -284,6 +284,25 @@
     </section>
   </div>
 
+  <!-- ================= INVITATIONS FROM EMPLOYERS ================= -->
+  {% if insights.invited %}
+  <section class="nx-glass p-5 border border-mint/30 nx-reveal" id="invitations">
+    <h2 class="nx-h text-[15px] flex items-center gap-2"><i data-lucide="mail-plus" class="w-4 h-4 text-mint"></i> Employers invited you to apply</h2>
+    <ul class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mt-4">
+      {% for j in insights.invited %}
+      <li class="min-w-0 flex items-center gap-3 p-3 rounded-xl border border-white/10 bg-white/[0.03]">
+        <span class="w-9 h-9 rounded-lg text-white font-bold text-[11px] inline-flex items-center justify-center shrink-0 ring-1 ring-white/15" {{ css_style('background:' ~ j.company_color) }}>{{ j.company_initials }}</span>
+        <div class="min-w-0 flex-1">
+          <p class="text-sm font-semibold text-white truncate">{{ j.title }}</p>
+          <p class="text-[11px] text-cream/55 truncate">{{ j.company }}</p>
+        </div>
+        <a href="{{ url_for('job_details', job_id=j.id) }}" class="btn btn-primary btn-sm shrink-0" aria-label="View the job {{ j.title }}">View</a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
   <!-- ================= MADE FOR YOU ================= -->
   <section class="nx-glass p-5 sm:p-6 nx-reveal">
     <div class="flex items-end justify-between gap-4 flex-wrap mb-5">
@@ -308,9 +327,9 @@
               <p class="text-[11px] text-cream/55 truncate">{{ j.company }} · {{ j.location }}</p>
             </div>
           </div>
-          <span class="text-[10px] px-2 py-0.5 rounded-full bg-mint/15 text-mint font-bold shrink-0 whitespace-nowrap">{{ m.score }}% Match</span>
         </div>
         <p class="font-display font-bold text-sm text-mint mt-3">{{ salary_label(j) }} <span class="text-[11px] font-medium text-cream/45">· {{ j.mode }}</span></p>
+        <p class="text-[11px] text-cream/55 mt-1"><b class="text-mint">{{ m.score }}% match</b>{% if j.tags %} · {{ m.matched|length }} of {{ j.tags|length }} skills{% endif %}{% if is_early(j) %}<br><b class="text-amber">Be an early applicant</b>{% endif %}</p>
         <div class="flex flex-wrap gap-1.5 mt-2.5 mb-4">
           {% for t in j.tags[:3] %}<span class="px-2 py-0.5 rounded-md text-[10.5px] {{ 'bg-mint/15 text-mint' if t in m.matched else 'bg-white/5 text-cream/75' }}">{{ t }}</span>{% endfor %}
         </div>
@@ -346,6 +365,9 @@
     </div>
     {% endif %}
   </section>
+
+  <!-- ================= INSIGHTS ================= -->
+  {% include "seeker/_insights.html" %}
 
   <!-- ================= SAVED + RECENT APPLICATIONS ================= -->
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 [&>*]:min-w-0">

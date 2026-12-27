@@ -30,6 +30,11 @@ def _figures(ads):
             "low": round(median(a["salary_min"] for a in ads), -2), "high": round(median(a["salary_max"] for a in ads), -2)}
 
 
+def for_jobs(jobs):
+    """The figures of the given ads, for example the ones that match a job seeker."""
+    return _figures([j for j in jobs if _counts(j)])
+
+
 def build(words="", **chosen):
     """{"all": figures, "groups": {key: (label, [(name, figures)])}} for the ads that match the search."""
     wanted = words.lower().split()

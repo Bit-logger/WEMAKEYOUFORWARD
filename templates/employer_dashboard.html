@@ -250,7 +250,7 @@
           <span class="nx-avatar !w-9 !h-9">{{ c.avatar_initials }}</span>
           <div class="min-w-0 flex-1">
             <p class="text-sm font-semibold text-white truncate">{{ c.name }}</p>
-            <p class="text-[11px] text-cream/55 truncate">{{ c.job_title }}</p>
+            <p class="text-[11px] text-cream/55 truncate">{% if c.match %}<b class="text-mint">{{ c.match }}% match</b> · {% endif %}{{ c.job_title }}</p>
           </div>
           {{ stage_chip(c.stage) }}
         </li>
@@ -264,6 +264,9 @@
       {% endif %}
     </section>
   </div>
+  <!-- ================= RECOMMENDED CANDIDATES + INSIGHTS ================= -->
+  {% include "employer/_insights.html" %}
+
   <!-- ================= BULK JOB UPLOAD MODAL ================= -->
   <script type="application/json" id="bulk-options">{{ bulk_options|tojson }}</script>
   <div id="bulk-upload-modal" class="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-navy/80 backdrop-blur-md transition-opacity duration-200" style="display:none" role="dialog" aria-modal="true" aria-labelledby="bulk-modal-title">
@@ -376,6 +379,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/invite.js') }}"></script>
 <script>
   (function () {
     const btn = document.getElementById('toggle-jobs');

@@ -15,6 +15,7 @@ import auth_common
 import cv_files
 from db import delete_login, get_db, schema_missing
 import encryption
+import matching
 import profile_store
 import questions
 
@@ -555,6 +556,7 @@ def candidates_for_employer(employer):
                 "interview_details": a.get("interview_details") or "",
                 "feedback": a.get("feedback") or "",
                 "has_cv": a["seeker_id"] in with_cv,
+                "match": matching.score_job(job, prof)[0] if prof else 0,
                 "avatar_initials": "".join(p[0] for p in name.split()[:2]).upper() or "?",
             })
         return out
