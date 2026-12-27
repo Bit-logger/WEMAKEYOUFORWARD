@@ -14,7 +14,7 @@
     {{ ui.check(key ~ '-ends', 'ends', 'Has an end or renewal date', s.ends if s else true) }}
     {{ ui.check(key ~ '-checked', 'checked', 'I checked these dates', s.checked) }}
   </div>
-  {{ ui.input(key ~ '-link', 'link', 'Link', s.link, 'url', extra='required maxlength="500" placeholder="https://"') }}
+  {{ ui.input(key ~ '-link', 'link', 'Payment page link', s.link, 'url', extra='required maxlength="500" placeholder="https://"') }}
   {{ ui.input(key ~ '-help', 'help_link', 'Help link', s.help_link, 'url', 'optional', 'maxlength="500" placeholder="https://"') }}
   {{ ui.input(key ~ '-purpose', 'purpose', 'What it is for', s.purpose, extra='maxlength="200"') }}
   {{ ui.input(key ~ '-plan', 'plan', 'Plan and price', s.plan, extra='maxlength="160"') }}
@@ -33,12 +33,12 @@
         <h2 class="font-semibold text-navy break-words">{{ s.name }} <span class="chip {{ chips[s.state] }}">{{ states[s.state] }}</span></h2>
         <p class="text-sm text-ink/70">{{ s.purpose }}</p>
       </div>
-      <a href="{{ s.link }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Open <i data-lucide="external-link" class="w-4 h-4"></i></a>
+      <a href="{{ s.link }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Payment page <i data-lucide="external-link" class="w-4 h-4"></i></a>
     </div>
     <dl class="grid sm:grid-cols-3 gap-4 mt-4 text-sm">
       <div><dt class="text-xs font-semibold text-ink/60">Started</dt><dd class="text-navy">{{ s.started_label or 'Not filled in' }}</dd></div>
       <div><dt class="text-xs font-semibold text-ink/60">Ends or renews</dt><dd class="font-semibold text-navy">
-        {%- if not s.ends %}No end date{% elif not s.due %}Not filled in{% else %}{{ s.due_label }} ·
+        {%- if not s.ends %}Nothing to renew{% elif not s.due %}Not filled in{% else %}{{ s.due_label }} ·
         {% if s.days < 0 %}{{ -s.days }} day{{ '' if s.days == -1 else 's' }} ago{% elif s.days == 0 %}today{% else %}{{ s.days }} day{{ '' if s.days == 1 else 's' }} left{% endif %}{% endif -%}
       </dd></div>
       <div><dt class="text-xs font-semibold text-ink/60">Plan and price</dt><dd class="text-navy break-words">{{ s.plan or 'Not filled in' }}</dd></div>

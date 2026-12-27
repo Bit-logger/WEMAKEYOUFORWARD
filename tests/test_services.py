@@ -25,7 +25,7 @@ def test_the_built_in_list_shows_azure_and_supabase_first(admin):
     html = admin.page("/services")
     assert [s["id"] for s in services.services()][:2] == ["azure", "supabase"]
     assert "20 Jan 2027" in html and "24 days left" in html and "These dates are not checked yet" in html
-    assert "https://supabase.com/dashboard/org/_/billing" in html
+    assert "https://supabase.com/dashboard/org/_/billing?panel=subscriptionPlan" in html and "Payment page" in html
     assert html.count('rel="noopener noreferrer"') >= len(services.DEFAULTS)     # the secret address never leaves as referrer
 
 
@@ -69,6 +69,7 @@ def test_text_is_escaped(admin):
 def test_the_dashboard_warns_only_who_may_see_it(admin):
     html = admin.page("")
     assert "Renew or upgrade soon" in html and "Microsoft Azure" in html and "Date missing" in html
+    assert services.DEFAULTS[0]["link"] in html
     admin.permissions = ["dashboard.view"]
     assert "Renew or upgrade soon" not in admin.page("")
 

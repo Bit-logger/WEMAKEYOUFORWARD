@@ -23,6 +23,7 @@
         <span class="min-w-0 text-sm text-navy"><strong>{{ s.name }}</strong>{% if s.due_label %} · {{ s.due_label }}{% endif %}
           <span class="chip {{ 'chip-rose' if s.state == 'late' else 'chip-amber' }}">{% if s.state == 'missing' %}Date missing{% elif s.days < 0 %}Date passed{% elif s.days == 0 %}Today{% else %}{{ s.days }} day{{ '' if s.days == 1 else 's' }} left{% endif %}</span></span>
         <a href="{{ admin_base }}/services#service-{{ s.id }}" class="btn btn-outline btn-sm">See steps</a>
+        <a href="{{ s.link }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">Payment page</a>
       </li>
       {% endfor %}
     </ul>

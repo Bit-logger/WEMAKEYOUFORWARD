@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 KEY = "admin:services"
 SOON_DAYS, MAX_SERVICES, MAX_STEPS = 30, 30, 15
 LATE, SOON, MISSING, OK, FREE = "late", "soon", "missing", "ok", "free"
-STATES = {LATE: "Date passed", SOON: "Due soon", MISSING: "Date missing", OK: "OK", FREE: "No end date"}
+STATES = {LATE: "Date passed", SOON: "Due soon", MISSING: "Date missing", OK: "OK", FREE: "Nothing to renew"}
 _URL = re.compile(r"https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?:[/?#][^\s<>\"'\\]*)?")
 
 
@@ -47,12 +47,13 @@ DEFAULTS = [
        help_link="https://learn.microsoft.com/en-us/azure/cost-management-billing/manage/upgrade-azure-subscription"),
     _s("supabase", "Supabase", "Holds the database, sign-ins and resumes.",
        "Free now. Pro is from US$25 a month and adds daily backups",
-       "https://supabase.com/dashboard/org/_/billing",
+       "https://supabase.com/dashboard/org/_/billing?panel=subscriptionPlan",
        ["Open the link, sign in with the business account and choose the JOBFLEX organization.",
-        "Get the owner's OK for the monthly price.", "Under Subscription plan click Change subscription plan.",
+        "Get the owner's OK for the monthly price.",
+        "The plans open. If not, click Change subscription plan under Subscription plan.",
         "Choose Pro, add the card and confirm.", "Open Database, then Backups, the next day: a backup must be listed.",
         "Put the next payment date here."],
-       "2026-12-21", "2027-01-20", "Upgrade to Pro. The Free plan has no backups and can pause when nobody uses it",
+       "2026-12-20", "2027-01-20", "Upgrade to Pro. The Free plan has no backups and can pause when nobody uses it",
        help_link="https://supabase.com/docs/guides/platform/billing-on-supabase"),
     _s("domain", "VentraIP: domain jobflex.com.au", "The web address. If it expires, the website and email stop.", "",
        "https://vip.ventraip.com.au/",
@@ -65,18 +66,20 @@ DEFAULTS = [
         "Read the renewal date and type it here.", "Check that automatic renewal is on and the saved card is valid."],
        action="Renew the email service", help_link="https://ventraip.com.au/support-centre/"),
     _s("stripe", "Stripe", "Takes card payments from employers.", "No monthly price, a fee for each payment",
-       "https://dashboard.stripe.com/payments",
-       ["Open the link to see payments, refunds and payouts.",
+       "https://dashboard.stripe.com/settings/payouts",
+       ["Open the link to see the bank account and when Stripe pays the money out.",
         "Before the public launch: finish the business details and change from test keys to live keys."], ends=False,
        help_link="https://docs.stripe.com/get-started/checklist/go-live"),
     _s("cloudflare", "Cloudflare", "Sends visitors of jobflex.com.au to the website and protects it.", "Free plan",
-       "https://dash.cloudflare.com/",
-       ["Open the link and click jobflex.com.au.", "Change DNS records only here, never at VentraIP."], ends=False),
+       "https://dash.cloudflare.com/?to=/:account/billing",
+       ["Open the link to see the plan and any bills.", "Change DNS records only here, never at VentraIP."], ends=False),
     _s("google", "Google Cloud", "The \"Continue with Google\" sign-in.", "Free",
-       "https://console.cloud.google.com/auth/clients",
-       ["Open the link and choose the jobflex project.", "Nothing to renew. Do not delete the OAuth client."], ends=False),
-    _s("github", "GitHub", "Keeps the website's code. Merging to main updates the website.", "Free", "https://github.com/",
-       ["Open the link and the JOBFLEX repository.", "The Actions tab shows whether the last update worked."], ends=False),
+       "https://console.cloud.google.com/billing",
+       ["Open the link to see bills. Sign-in is free, so there should be none.",
+        "Never delete the OAuth client in the jobflex project."], ends=False),
+    _s("github", "GitHub", "Keeps the website's code. Merging to main updates the website.", "Free",
+       "https://github.com/settings/billing/summary",
+       ["Open the link to see the plan and any bills.", "The Actions tab of the repository shows whether the last update worked."], ends=False),
     _s("groq", "Groq", "Answers of the AI chat helper.", "Free, with a daily limit", "https://console.groq.com/settings/billing",
        ["Open the link and sign in.", "Upgrade only if the chat helper often says it is busy."], ends=False),
 ]
