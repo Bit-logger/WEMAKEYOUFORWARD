@@ -1091,10 +1091,11 @@ def api_admin_delete_user(user_type, user_id):
         job_store.log_deletion(user_type, user_id, "admin", detail=company)
         if employer and not employer.get("is_demo"):        # the notifications are gone with the account: only an email is left
             reason = _admin_reason()
+            support = site_content.values("contact")["support_email"]
             auth_common.in_background(
                 auth_common.send_email, employer["email"], "Your JOBFLEX account was deleted",
                 "Hello,\n\nJOBFLEX deleted your employer account with its jobs and applications."
-                + (f"\n\nReason: {reason}" if reason else "") + f"\n\nQuestions? Write to {SUPPORT_EMAIL}.")
+                + (f"\n\nReason: {reason}" if reason else "") + f"\n\nQuestions? Write to {support}.")
     return jsonify({"ok": ok, "message": msg}), 200 if ok else 400
 
 

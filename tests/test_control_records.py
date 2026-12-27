@@ -26,6 +26,18 @@ def public(path):
     return client.get(path).get_data(as_text=True)
 
 
+def test_a_deleted_employer_is_told_by_email_where_to_ask(admin, monkeypatch):
+    sent = []
+    monkeypatch.setattr(app_module.db, "get_employer", lambda _id: {"id": 7, "email": "owner@bread.test", "is_demo": False})
+    monkeypatch.setattr(job_store, "admin_delete_user", lambda *a: (True, "Deleted."))
+    monkeypatch.setattr(app_module.auth_common, "in_background", lambda fn, *args: sent.append(args))
+    admin.post("/content/contact", {**site_content.values("contact"), "support_email": "help@example.test", "acn": "123456789"})
+    admin.post("/users/employer/7/delete", {"reason": "Not a real company"})
+    (to, _subject, body), = sent
+    assert to == "owner@bread.test"
+    assert "Reason: Not a real company" in body and "Write to help@example.test." in body
+
+
 # ------------------------------------------------------------ access --
 PAGES = [("/payments", "payments.view"), ("/plans", "payments.view"), ("/jobs", "jobs.edit"), ("/jobs/new", "jobs.edit"),
          ("/applications", "applications.manage"), ("/prices", "prices.manage"), ("/content", "content.manage"),
