@@ -21,16 +21,18 @@ def one(service_id):
     return next((s for s in services.services(fresh=True) if s["id"] == service_id), None)
 
 
-def test_the_built_in_list_shows_azure_and_supabase_first(admin):
+def test_the_built_in_list_shows_the_first_end_date_first(admin):
     html = admin.page("/services")
-    assert [s["id"] for s in services.services()][:2] == ["azure", "supabase"]
+    assert [s["id"] for s in services.services()][:4] == ["domain", "email", "azure", "supabase"]
     assert "20 Jan 2027" in html and "24 days left" in html and "These dates are not checked yet" in html
     assert "https://supabase.com/dashboard/org/_/billing?panel=subscriptionPlan" in html and "Payment page" in html
     assert html.count('rel="noopener noreferrer"') >= len(services.DEFAULTS)     # the secret address never leaves as referrer
 
 
-def test_unknown_dates_are_not_guessed():
-    assert one("domain")["state"] == services.MISSING and one("domain")["due"] == ""
+def test_no_built_in_date_is_missing_but_an_empty_one_is_said(admin):
+    assert "Date missing" not in admin.page("/services")
+    sid = admin.post("/services", {**GOOD, "due": ""})["id"]
+    assert one(sid)["state"] == services.MISSING and "Date missing" in admin.page("")
 
 
 def test_the_built_in_list_passes_its_own_checks():
@@ -68,7 +70,7 @@ def test_text_is_escaped(admin):
 
 def test_the_dashboard_warns_only_who_may_see_it(admin):
     html = admin.page("")
-    assert "Renew or upgrade soon" in html and "Microsoft Azure" in html and "Date missing" in html
+    assert "Renew or upgrade soon" in html and "Microsoft Azure" in html and "Date missing" not in html
     assert services.DEFAULTS[0]["link"] in html
     admin.permissions = ["dashboard.view"]
     assert "Renew or upgrade soon" not in admin.page("")

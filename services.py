@@ -28,12 +28,12 @@ class ServiceError(ValueError):
         self.field = field
 
 
-def _s(id, name, purpose, plan, link, steps, started="", due="", action="", ends=True, help_link=""):
+def _s(id, name, purpose, plan, link, steps, started="", due="", action="", ends=True, help_link="", checked=True):
     return {"id": id, "name": name, "purpose": purpose, "plan": plan, "link": link, "help_link": help_link, "steps": steps,
-            "started": started, "due": due, "action": action, "ends": ends, "checked": not ends}
+            "started": started, "due": due, "action": action, "ends": ends, "checked": checked}
 
 
-# Dates marked checked=False are the best known ones: the admin compares them with the service's own page once.
+# Dates given by the owner on 27 Dec 2026. checked=False: the admin still has to compare it with the service's own page.
 DEFAULTS = [
     _s("azure", "Microsoft Azure", "Runs the website. If it stops, jobflex.com.au is offline.",
        "Free account: 30 days of credit, then pay for what is used",
@@ -59,20 +59,22 @@ DEFAULTS = [
        "https://vip.ventraip.com.au/",
        ["Open the link and sign in to VIPcontrol.", "Open Domain Names and click jobflex.com.au.",
         "Read the expiry date and type it here.", "Switch Auto Renew on and check that the saved card is valid."],
-       action="Renew the domain", help_link="https://ventraip.com.au/support-centre/"),
+       "2026-12-17", "2027-01-17", "Check the expiry date in VIPcontrol, then renew the domain", checked=False, help_link="https://ventraip.com.au/support-centre/"),
     _s("email", "VentraIP: email", "The mailbox that customers write to and that sends the website's emails.", "",
        "https://vip.ventraip.com.au/",
        ["Open the link and sign in to VIPcontrol.", "Open the email service of jobflex.com.au.",
         "Read the renewal date and type it here.", "Check that automatic renewal is on and the saved card is valid."],
-       action="Renew the email service", help_link="https://ventraip.com.au/support-centre/"),
+       "2026-12-17", "2027-01-17", "Renew the email service", help_link="https://ventraip.com.au/support-centre/"),
     _s("stripe", "Stripe", "Takes card payments from employers.", "No monthly price, a fee for each payment",
        "https://dashboard.stripe.com/settings/payouts",
        ["Open the link to see the bank account and when Stripe pays the money out.",
-        "Before the public launch: finish the business details and change from test keys to live keys."], ends=False,
+        "Before the public launch: finish the business details and change from test keys to live keys."],
+       "2026-12-21", ends=False,
        help_link="https://docs.stripe.com/get-started/checklist/go-live"),
     _s("cloudflare", "Cloudflare", "Sends visitors of jobflex.com.au to the website and protects it.", "Free plan",
        "https://dash.cloudflare.com/?to=/:account/billing",
-       ["Open the link to see the plan and any bills.", "Change DNS records only here, never at VentraIP."], ends=False),
+       ["Open the link to see the plan and any bills.", "Change DNS records only here, never at VentraIP."],
+       "2026-12-21", ends=False),
     _s("google", "Google Cloud", "The \"Continue with Google\" sign-in.", "Free",
        "https://console.cloud.google.com/billing",
        ["Open the link to see bills. Sign-in is free, so there should be none.",
