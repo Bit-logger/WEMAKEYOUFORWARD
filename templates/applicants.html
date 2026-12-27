@@ -18,7 +18,7 @@
     <div class="flex-none w-[280px]" data-column="{{ stage }}">
       <div class="flex items-center justify-between mb-3 px-1">
         <h2 class="font-display font-semibold text-cream text-sm">{{ 'Not selected' if stage == 'Rejected' else stage }}</h2>
-        <span class="chip chip-on-navy">{{ grouped[stage]|length }}</span>
+        <span class="chip chip-on-navy">{{ counts[stage] }}</span>
       </div>
       <div class="flex flex-col gap-3 min-h-[80px]">
         {% for c in grouped[stage] %}
@@ -60,6 +60,10 @@
     </div>
     {% endfor %}
   </div>
+  {% if show_more %}
+  <p class="text-center mt-4 text-sm text-cream/60">Each column shows the newest applicants first.
+    <a class="nx-link" href="{{ url_for('applicants', show=show_more, job=only_job.id if only_job else None) }}">Show more</a></p>
+  {% endif %}
 </div>
 
 <!-- Profile -->

@@ -212,6 +212,8 @@ body {
 
 /* ---------------- Demo role switcher & tour trigger ---------------- */
 #demo-controls { position: fixed; bottom: 1.25rem; left: 1.25rem; z-index: 80; flex-wrap: wrap; max-width: calc(100vw - 2.5rem); }
+/* Phones: at the end of the page, so that it never covers the text. */
+@media (max-width: 640px) { #demo-controls { position: static; justify-content: center; margin: 0 auto; padding: 1rem 0 1.5rem; } }
 #demo-switcher-btn {
   background: linear-gradient(135deg, var(--indigo), #8B7DFA);
   box-shadow: 0 8px 24px -8px rgba(108,92,245,0.7);

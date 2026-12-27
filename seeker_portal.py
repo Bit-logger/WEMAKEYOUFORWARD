@@ -348,10 +348,18 @@ def resume():
 
 
 # --------------------------------------------------------- Job matches --
+MATCHES_PER_PAGE = 20
+
+
 @bp.get("/matches")
 @seeker_required
 def matches():
-    return render_template("seeker/matches.html", **portal_context())
+    context = portal_context()
+    raw = request.args.get("page", "")
+    pages = max(1, -(-len(context["matches"]) // MATCHES_PER_PAGE))
+    page = min(max(int(raw), 1), pages) if raw.isascii() and raw.isdigit() and len(raw) < 6 else 1
+    context["matches"] = context["matches"][(page - 1) * MATCHES_PER_PAGE:page * MATCHES_PER_PAGE]
+    return render_template("seeker/matches.html", **context, page=page, pages=pages)
 
 
 # --------------------------------------------------------- Saved Roles --
