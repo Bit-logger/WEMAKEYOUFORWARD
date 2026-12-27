@@ -5,7 +5,7 @@ Supabase SQL editor before starting the app (fresh installs: supabase/schema.sql
 """
 import logging
 from collections import Counter
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from itertools import combinations
 
 from flask import g, has_app_context
@@ -13,7 +13,7 @@ from flask import g, has_app_context
 import au_time
 import auth_common
 import cv_files
-from db import delete_login, get_db, schema_missing
+from db import Unavailable, delete_login, get_db, schema_missing
 import encryption
 import matching
 import profile_store
@@ -87,14 +87,14 @@ def _ends_at(job):
     if job.get("live_until"):
         ends.append(_parse_ts(job["live_until"]))
     if closing:
-        ends.append(datetime.combine(closing + timedelta(days=1), time.min, timezone.utc))
+        ends.append(_parse_ts(au_time.end_of_day(closing.isoformat())))
     return min(ends) if ends else went_live_at(job) + timedelta(days=DEFAULT_DAYS)
 
 
 def last_day(job):
-    """The last day a published job is (or was) online. None when it has no end."""
+    """The last day (in Sydney) a published job is or was online. None when it has no end."""
     ends = job.get("ends_at")
-    return (_parse_ts(ends) - timedelta(microseconds=1)).date() if ends else None
+    return (_parse_ts(ends) - timedelta(microseconds=1)).astimezone(au_time.ZONE).date() if ends else None
 
 
 def _shape(row, counts):
@@ -170,7 +170,9 @@ import threading as _threading
 import time as _time
 
 _CACHE_TTL = max(0.0, float(_os.environ.get("JOBS_CACHE_SECONDS", "10") or 0))
-_cache = {"at": -1e9, "jobs": None}
+_CHANGED = -1e9                          # "at" after a write: the cached jobs are out of date
+_cache = {"at": _CHANGED, "jobs": None, "failed_at": _CHANGED}
+_RETRY_AFTER = 2                         # seconds; during an outage not every visitor waits for the database
 _cache_lock = _threading.Lock()
 
 
@@ -184,8 +186,8 @@ def _load_jobs():
         return [_shape(r, counts) for r in rows]
     except Exception as exc:
         if not auth_common.demo_enabled():
-            log.error("Supabase jobs table query failed (%s); showing no jobs.", exc)
-            return []
+            log.error("Supabase jobs table query failed (%s)", exc)
+            raise Unavailable("jobs") from exc
         log.warning("Supabase jobs table query failed (%s); falling back to seed jobs.", exc)
         import data
         return data.build_seed_jobs()
@@ -200,21 +202,33 @@ def _copy(job):
 
 
 def _shared_jobs():
-    now = _time.monotonic()
-    if _cache["jobs"] is not None and now - _cache["at"] < _CACHE_TTL:
+    """The cached jobs themselves: only add_view may change them. While the database is down visitors keep seeing the
+    last jobs that were read, unless something changed since (_invalidate): then Unavailable is raised."""
+    def fresh():
+        return _cache["jobs"] is not None and _time.monotonic() - _cache["at"] < _CACHE_TTL
+    if fresh():
         return _cache["jobs"]
     with _cache_lock:                    # only one thread reloads; the others wait and reuse its result
-        if _cache["jobs"] is None or _time.monotonic() - _cache["at"] >= _CACHE_TTL:
-            _cache["jobs"] = _load_jobs()
-            _cache["at"] = _time.monotonic()
+        if not fresh():
+            try:
+                if _time.monotonic() - _cache["failed_at"] < _RETRY_AFTER:
+                    raise Unavailable("jobs")
+                _cache["jobs"] = _load_jobs()
+                _cache["at"] = _time.monotonic()
+            except Unavailable:
+                if _time.monotonic() - _cache["failed_at"] >= _RETRY_AFTER:
+                    _cache["failed_at"] = _time.monotonic()
+                if _cache["jobs"] is None or _cache["at"] == _CHANGED:
+                    raise
         return _cache["jobs"]
 
 
 def all_jobs():
-    """Every job (all statuses), newest first. Each request gets its own copies (safe to modify)."""
+    """Every job (all statuses), newest first. Read only: all visitors share these jobs, because copying a thousand of
+    them for every page was most of the server's work. get_job returns a copy."""
     if has_app_context() and "nx_jobs" in g:
         return g.nx_jobs
-    jobs = [_copy(j) for j in _shared_jobs()]
+    jobs = list(_shared_jobs())
     if has_app_context():
         g.nx_jobs = jobs
     return jobs
@@ -223,7 +237,7 @@ def all_jobs():
 def _invalidate():
     if has_app_context():
         g.pop("nx_jobs", None)
-    _cache["at"] = -1e9
+    _cache["at"] = _cache["failed_at"] = _CHANGED
 
 
 def refresh():
@@ -240,7 +254,7 @@ def get_job(job_id):
         job_id = int(job_id)
     except (TypeError, ValueError):
         return None
-    return next((j for j in all_jobs() if j["id"] == job_id), None)
+    return next((_copy(j) for j in all_jobs() if j["id"] == job_id), None)
 
 
 def _owns(employer, job):
@@ -292,7 +306,7 @@ def go_live(job, days, **fields):
     status, last_day = job["status"] if job["status"] in HELD else "Approved", au_time.day(live_until)
     # The employer's own closing date is kept for a new ad when it is sooner. More time moves it to the new end.
     closing = job.get("closing_date") or ""
-    if job["status"] in (EXPIRED, "Approved") or not _now().date().isoformat() < closing < last_day:
+    if job["status"] in (EXPIRED, "Approved") or not au_time.day(_now()) < closing < last_day:
         closing = last_day
     if not is_live(job):                      # job alerts look for new ads; more time does not make an ad new
         fields["published_at"] = live_from
@@ -319,9 +333,17 @@ def update_job(job_id, **fields):
         _invalidate()
 
 
-def own_draft(employer, job_id):
+EDITABLE = ("Draft", "Rejected")
+
+
+def own_editable(employer, job_id):
+    """This employer's draft, or their ad that an admin rejected and that they can correct and send again."""
     job = get_job(job_id)
-    return job if job and job["status"] == "Draft" and job.get("employer_id") == employer["id"] else None
+    return job if job and job["status"] in EDITABLE and job.get("employer_id") == employer["id"] else None
+
+
+def is_paid(job):
+    return bool(job.get("live_until"))
 
 
 def form_values(job):
@@ -331,14 +353,43 @@ def form_values(job):
     return {**out, "description": job["about_role"], "skills": job["tags"]}
 
 
-def save_draft(employer, job_id, row):
-    """Replace the contents of a draft. False when it has been paid for or deleted in the meantime."""
+def save_edit(employer, job, row):
+    """Replace the contents of a draft or a rejected ad (own_editable). Returns its new status, or None when it was paid
+    for, decided on or deleted in the meantime. A rejected ad that was paid for goes back to the admin, who alone can put
+    it online. One that was never paid for becomes a draft again: it still has to be paid."""
     fixed = ("status", "views", "package", "featured", "urgent")
-    values = {**{k: x for k, x in row.items() if k not in fixed}, "updated_at": _now().isoformat()}
-    rows = _write_job(values, lambda vals: get_db().table("jobs").update(vals).eq("id", job_id)
-                      .eq("employer_id", employer["id"]).eq("status", "Draft").execute().data)
+    status = "Draft" if job["status"] == "Draft" or not is_paid(job) else "Pending"
+    values = {**{k: x for k, x in row.items() if k not in fixed}, "status": status, "updated_at": _now().isoformat()}
+    rows = _write_job(values, lambda vals: get_db().table("jobs").update(vals).eq("id", job["id"])
+                      .eq("employer_id", employer["id"]).eq("status", job["status"]).execute().data)
     _invalidate()
-    return bool(rows)
+    return status if rows else None
+
+
+ANSWERED = ("Hired", "Rejected")
+
+
+def _open_applications(job_ids):
+    """Applications of people who are still waiting for an answer. Read before the jobs are deleted."""
+    if not job_ids:
+        return []
+    rows = _all_rows(lambda: get_db().table("applications").select("id,job_id,seeker_id,status")
+                     .in_("job_id", job_ids).order("id"))
+    return [r for r in rows if r["status"] not in ANSWERED]
+
+
+def _tell_applicants(jobs, applications):
+    import inbox
+    if applications:
+        auth_common.in_background(inbox.jobs_deleted, {j["id"]: j for j in jobs}, applications)
+
+
+def rename_company(employer_id, old, company):
+    """Put the new company name on the ads this employer already has. Ads an admin gave another name keep it."""
+    get_db().table("jobs").update({"company": company["name"], "company_initials": company["initials"],
+                                   "company_color": company["color"], "updated_at": _now().isoformat()}) \
+        .eq("employer_id", employer_id).eq("company", old).execute()
+    _invalidate()
 
 
 def delete_job(job_id, employer=None, actor=None):
@@ -350,12 +401,14 @@ def delete_job(job_id, employer=None, actor=None):
     if employer and not _owns(employer, job):
         return False, "You do not have permission to delete this job."
     try:
+        applicants = _open_applications([job_id])
         get_db().table("applications").delete().eq("job_id", job_id).execute()
         get_db().table("saved_jobs").delete().eq("job_id", job_id).execute()
         get_db().table("jobs").delete().eq("id", job_id).execute()
         _invalidate()
         if actor:
             log_deletion("job", job_id, actor, employer["id"] if employer else None, f"{job['title']}, {job['company']}")
+        _tell_applicants([job], applicants)
         return True, "Job deleted successfully."
     except Exception as exc:
         log.error("Failed to delete job %s: %s", job_id, exc)
@@ -461,7 +514,9 @@ def delete_employer_account(employer_id):
     """Permanently delete an employer, their company, jobs, and applications."""
     try:
         email = (get_db().table("employers").select("email").eq("id", employer_id).limit(1).execute().data or [{}])[0].get("email")
-        job_ids = [j["id"] for j in get_db().table("jobs").select("id").eq("employer_id", employer_id).execute().data or []]
+        jobs = get_db().table("jobs").select("id,title,company").eq("employer_id", employer_id).execute().data or []
+        job_ids = [j["id"] for j in jobs]
+        applicants = _open_applications(job_ids)
         if job_ids:  # one query per table instead of two per job
             get_db().table("applications").delete().in_("job_id", job_ids).execute()
             get_db().table("saved_jobs").delete().in_("job_id", job_ids).execute()
@@ -471,6 +526,7 @@ def delete_employer_account(employer_id):
         get_db().table("employers").delete().eq("id", employer_id).execute()
         delete_login(email)
         _invalidate()
+        _tell_applicants(jobs, applicants)
         return True, "Employer account deleted."
     except Exception as exc:
         log.error("Failed to delete employer %s: %s", employer_id, exc)
@@ -590,9 +646,17 @@ def move_stage(employer, application_id, new_stage, **details):
 
 
 # --------------------------------------------------------------- orders --
-def record_order(employer_id, job_id, package):
-    get_db().table("job_orders").insert({"employer_id": employer_id, "job_id": job_id, "package": package["id"],
-                                         "amount": package["price"]}).execute()
+def record_order(employer_id, job_id, package, payment_session=None):
+    """payment_session: the Stripe session that paid for it, so that the invoice can show a refund."""
+    row = {"employer_id": employer_id, "job_id": job_id, "package": package["id"], "amount": package["price"]}
+    orders = get_db().table("job_orders")
+    try:
+        orders.insert({**row, "days": package.get("days"), "payment_session": payment_session}).execute()
+    except Exception as exc:
+        if not schema_missing(exc):
+            raise
+        log.error("Order saved without its payment - run supabase/migration_013_order_payment.sql")
+        get_db().table("job_orders").insert(row).execute()
 
 
 def ordered_since(job_ids, since):
@@ -745,19 +809,22 @@ def delete_application(application_id, employer=None, admin=False):
     - admin:    allowed for any application
     Returns (ok, message)."""
     try:
-        rows = get_db().table("applications").select("id,job_id,seeker_id").eq("id", application_id).limit(1).execute().data or []
+        rows = get_db().table("applications").select("id,job_id,seeker_id,status").eq("id", application_id).limit(1).execute().data or []
         if not rows:
             return False, "Application not found."
         app_row = rows[0]
+        job = get_job(app_row["job_id"])
         if not admin:
             if not employer:
                 return False, "Not allowed."
-            job = get_job(app_row["job_id"])
             if not job or not _owns(employer, job):
                 return False, "You do not have permission to delete this application."
         get_db().table("applications").delete().eq("id", application_id).execute()
         log_deletion("application", application_id, "admin" if admin else "employer", None if admin else employer["id"],
                      f"job {app_row['job_id']} seeker {app_row['seeker_id']}")
+        if job and app_row["status"] not in ANSWERED:
+            import inbox
+            inbox.application_removed(app_row, job)
         return True, "Application deleted."
     except Exception as exc:
         log.error("Failed to delete application %s: %s", application_id, exc)

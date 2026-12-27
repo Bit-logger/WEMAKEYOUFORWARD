@@ -4,10 +4,7 @@ Only job seekers who applied to a company through JOBFLEX can review it, once ea
 published it; changing it sends it back to the admin. The writer's name is never shown, not even to the employer.
 Companies are known by the web address part of their name (company_key), like the company pages.
 """
-import hashlib
 import logging
-import re
-import unicodedata
 from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, request
@@ -15,7 +12,7 @@ from flask import Blueprint, jsonify, request
 import job_store
 import seeker_store
 import validators as v
-from db import get_db, schema_missing
+from db import already_exists, company_key, get_db, schema_missing
 from employer_auth import current_employer
 from seeker_auth import current_seeker, seeker_required
 
@@ -28,13 +25,6 @@ RATINGS = {5: "Excellent", 4: "Good", 3: "Okay", 2: "Poor", 1: "Very poor"}
 MAX_TITLE, MIN_BODY, MAX_BODY = 100, 30, 2000
 PAGE_SIZE = 25
 NOT_READY = "Reviews are not available yet."
-
-
-def company_key(name):
-    """Company name -> web address part. Names without Latin letters get a short stable code instead."""
-    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
-    slug = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
-    return slug or "company-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:10]
 
 
 def _table():
@@ -77,6 +67,25 @@ def applied_company(seeker_id, key):
     """The company's name if this person applied to one of its jobs, else None."""
     jobs = (job_store.get_job(i) for i in seeker_store.applied_job_ids(seeker_id))
     return next((j["company"] for j in jobs if j and company_key(j["company"]) == key), None)
+
+
+def rename_company(old, new):
+    """A company keeps its reviews when it changes its name. Call it after its ads have been renamed."""
+    key, new_key = company_key(old), company_key(new)
+    if key == new_key or any(company_key(j["company"]) == key for j in job_store.all_jobs()):
+        return                              # the same page, or somebody else's ads are still on the old one
+    try:
+        rows = job_store._all_rows(lambda: _table().select("id").eq("company_key", key).order("id"))
+    except Exception as exc:
+        if schema_missing(exc):             # no reviews before migration_009
+            return
+        raise
+    for row in rows:
+        try:
+            _table().update({"company_key": new_key, "company": new}).eq("id", row["id"]).execute()
+        except Exception as exc:
+            if not already_exists(exc):     # this person has reviewed the new name as well
+                raise
 
 
 def own(seeker_id, key):

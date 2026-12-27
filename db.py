@@ -1,5 +1,7 @@
 """Supabase-only persistence layer. No local SQLite database is created."""
+import hashlib
 import os
+import re
 import unicodedata
 import zlib
 import logging
@@ -9,6 +11,26 @@ from supabase import create_client, Client
 import encryption as enc
 
 log = logging.getLogger(__name__)
+
+class Unavailable(Exception):
+    """The database does not answer. The visitor gets "try again soon" (app.database_down), never "not found"."""
+
+
+def service_down(exc):
+    """True when Supabase could not answer at all, unlike an answer such as "wrong password" or "no such table"."""
+    import httpx
+    if isinstance(exc, (Unavailable, httpx.TransportError, OSError)):
+        return True
+    status = getattr(exc, "status", None) or getattr(exc, "code", None)     # login errors / database errors
+    if str(status) in ("PGRST000", "PGRST001", "PGRST002", "PGRST003"):     # Supabase itself can't reach the database
+        return True
+    return getattr(exc, "status", None) == 0 or isinstance(status, int) and (status == 429 or status >= 500)
+
+
+def already_exists(exc):
+    """True when a row with the same unique key is there already, for example after a double click."""
+    return getattr(exc, "code", "") == "23505"
+
 
 def schema_missing(exc):
     """True when the error means "this table / column does not exist yet" (a supabase/migration file was not run)."""
@@ -54,6 +76,8 @@ def _one(table, **filters):
         return enc.decrypt_row(table, rows[0]) if rows else None
     except Exception as exc:
         log.warning("Supabase query on %s failed: %s", table, exc)
+        if service_down(exc):
+            raise Unavailable(table) from exc       # "no such account" would sign the person out
         return None
 
 def get_employer(employer_id):
@@ -123,10 +147,19 @@ def company_look(name):
     return ("".join(w[0] for w in words[:2]).upper() or "?",
             BRAND_COLOURS[zlib.crc32(name.encode()) % len(BRAND_COLOURS)])
 
+def company_key(name):
+    """Company name -> web address part. Names without Latin letters get a short stable code instead."""
+    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+    return slug or "company-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:10]
+
 def same_name(a, b):
-    """Company names that a reader would take for the same one: case, spaces and punctuation do not count."""
-    a, b = ("".join(c for c in unicodedata.normalize("NFKC", x or "").casefold() if c.isalnum()) or (x or "").strip()
-            for x in (a, b))
+    """Company names that a reader would take for the same one: case, accents, spaces and punctuation do not count.
+    Names with the same company_key are always the same: they would share one company page and its reviews."""
+    a, b = a or "", b or ""
+    if company_key(a).replace("-", "") == company_key(b).replace("-", ""):
+        return True
+    a, b = ("".join(c for c in unicodedata.normalize("NFKC", x).casefold() if c.isalnum()) or x.strip() for x in (a, b))
     return a == b
 
 def company_name_taken(name, employer_id):

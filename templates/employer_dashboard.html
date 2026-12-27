@@ -25,7 +25,7 @@
 
 {# A draft has to be paid for once; a job can be paid for again in its last week or when its time is over. #}
 {% macro pay_link(job, cls) %}
-  {% if job.status == 'Draft' and job.employer_id %}<a href="{{ url_for('post_job', job=job.id) }}" class="{{ cls }}">Edit</a> {% endif %}{% if job.employer_id and (job.status in ('Draft', 'Expired') or (job.status == 'Approved' and job.days_left is not none and job.days_left <= 7)) %}<a href="{{ url_for('checkout', job=job.id) }}" class="{{ cls }}">{{ 'Publish' if job.status == 'Draft' else 'Post again' if job.ended else 'Add more days' }}</a>{% endif %}
+  {% if job.status == 'Draft' and job.employer_id %}<a href="{{ url_for('post_job', job=job.id) }}" class="{{ cls }}">Edit</a> {% elif job.status == 'Rejected' and job.employer_id %}<a href="{{ url_for('post_job', job=job.id) }}" class="{{ cls }}">Correct and send again</a>{% endif %}{% if job.employer_id and (job.status in ('Draft', 'Expired') or (job.status == 'Approved' and job.days_left is not none and job.days_left <= 7)) %}<a href="{{ url_for('checkout', job=job.id) }}" class="{{ cls }}">{{ 'Publish' if job.status == 'Draft' else 'Post again' if job.ended else 'Add more days' }}</a>{% endif %}
 {% endmacro %}
 
 {% macro css_style(val) %}{{ ('style="' ~ val ~ '"')|safe }}{% endmacro %}

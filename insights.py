@@ -25,6 +25,7 @@ bp = Blueprint("insights", __name__)
 CLOSING_DAYS = 7
 EARLY_DAYS, EARLY_APPLICANTS = 3, 10        # an "early applicant": a new ad that few people applied for yet
 VIEWED_MAX = 6
+COUNTED_MAX = 100                           # job numbers kept in the visitor's cookie
 WAITING_DAYS = 3
 MAX_RECOMMENDED = 6
 INVITES_PER_DAY = 20                        # per employer, so that nobody can flood job seekers with emails
@@ -32,6 +33,15 @@ MIN_VIEWS, MIN_ADS = 20, 5                  # an average is shown only with at l
 
 
 # --------------------------------------------------------- job seekers --
+def first_visit(job_id):
+    """True the first time this browser opens the job, so that a refresh does not count as another view."""
+    seen = session.get("counted", [])
+    if job_id in seen:
+        return False
+    session["counted"] = [job_id, *seen][:COUNTED_MAX]
+    return True
+
+
 def remember_view(job_id):
     """Keep the last jobs a signed-in job seeker opened. It lives in their own session and is gone when they log out."""
     session["viewed"] = [job_id, *[i for i in session.get("viewed", []) if i != job_id]][:VIEWED_MAX]

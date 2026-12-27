@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 load_dotenv()
 import app  # noqa: E402
 import auth_common  # noqa: E402
+import db  # noqa: E402
 import job_store  # noqa: E402
 import seeker_portal  # noqa: E402
 
@@ -70,7 +71,8 @@ class ProductionModeTests(unittest.TestCase):
 
     def test_database_outage_shows_no_fake_data(self):
         with mock.patch.object(job_store, "get_db", side_effect=RuntimeError("down")):
-            self.assertEqual(job_store._load_jobs(), [])
+            with self.assertRaises(db.Unavailable):
+                job_store._load_jobs()
             self.assertEqual(job_store.reports(), [])
             self.assertEqual(job_store.platform_stats(), {"total_users": 0, "employers": 0, "revenue_month": 0})
 

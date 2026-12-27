@@ -6,13 +6,13 @@
 <div class="max-w-3xl mx-auto px-5 md:px-8 py-8 md:py-10">
   <div class="flex items-center gap-3 mb-2">
     <span class="icon-badge icon-badge-mint w-10 h-10"><i data-lucide="plus-circle" class="w-5 h-5"></i></span>
-    <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">{{ 'Edit your draft' if draft else 'Post a job' }}</h1>
+    <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">{{ 'Correct your job' if resend else 'Edit your draft' if draft else 'Post a job' }}</h1>
   </div>
-  <p class="text-sm text-cream/50 mb-8">It takes about 3 minutes. You can review everything before it goes live.</p>
+  <p class="text-sm text-cream/50 mb-8">{% if resend %}You have already paid for this job. Correct it and send it again: JOBFLEX checks it before it goes online.{% else %}It takes about 3 minutes. You can review everything before it goes live.{% endif %}</p>
 
   <!-- Stepper -->
   <div class="flex items-center mb-9" id="wizard-stepper">
-    {% for step in ['Job Details', 'Preferences', 'Review', 'Payment'] %}
+    {% for step in ['Job Details', 'Preferences', 'Review'] + ([] if resend else ['Payment']) %}
     <div class="flex items-center {{ '' if loop.last else 'flex-1' }}">
       <div class="flex flex-col items-center gap-2" data-step-indicator="{{ loop.index }}">
         <div class="w-8 h-8 rounded-full border-2 border-white/20 flex items-center justify-center font-display font-bold text-xs text-cream/40 step-circle">{{ loop.index }}</div>
@@ -23,7 +23,7 @@
     {% endfor %}
   </div>
 
-  <form id="post-job-form" class="card p-6 md:p-8" data-account="{{ employer_user.id }}" {% if draft %}data-draft='{{ draft|tojson|forceescape }}'{% endif %}>
+  <form id="post-job-form" class="card p-6 md:p-8" data-account="{{ employer_user.id }}" {% if resend %}data-resend{% endif %} {% if draft %}data-draft='{{ draft|tojson|forceescape }}'{% endif %}>
     <!-- STEP 1 -->
     <div data-step="1">
       <h2 class="font-display font-semibold text-lg text-navy mb-5">Job details</h2>
@@ -49,11 +49,11 @@
         </div>
         <div>
           <label for="job-salary-min" class="text-sm font-medium text-navy block mb-1.5">Salary min (per year, local currency)</label>
-          <input id="job-salary-min" required min="0" max="10000000" aria-label="Salary min" name="salary_min" type="number" step="any" placeholder="70000" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
+          <input id="job-salary-min" required min="1" max="10000000" aria-label="Salary min" name="salary_min" type="number" step="any" placeholder="70000" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
         </div>
         <div>
           <label for="job-salary-max" class="text-sm font-medium text-navy block mb-1.5">Salary max (per year, local currency)</label>
-          <input id="job-salary-max" required min="0" max="10000000" aria-label="Salary max" name="salary_max" type="number" step="any" placeholder="95000" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
+          <input id="job-salary-max" required min="1" max="10000000" aria-label="Salary max" name="salary_max" type="number" step="any" placeholder="95000" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
         </div>
         <div class="sm:col-span-2">
           <label class="text-sm font-medium text-navy block mb-1.5" for="closing-date">Closing date <span class="text-ink/40 font-normal">(optional, {{ closing_limits[1]|nice_date }} at the latest)</span></label>
@@ -102,8 +102,9 @@
     <!-- STEP 3 -->
     <div data-step="3" class="hidden">
       <h2 class="font-display font-semibold text-lg text-navy mb-1">Review your job</h2>
-      <p class="text-sm text-ink/50 mb-5">Check the details below. Use Back to change anything before you pay.</p>
+      <p class="text-sm text-ink/50 mb-5">Check the details below. Use Back to change anything before you {{ 'send it' if resend else 'pay' }}.</p>
       <dl id="review-summary" class="grid grid-cols-[140px_1fr] gap-x-4 gap-y-2 text-sm"></dl>
+      {% if not resend %}
       {% set chosen = request.args.get('package') if request.args.get('package') in job_plans|map(attribute='id')|list else job_plan.id %}
       <div class="mt-6 space-y-3" role="radiogroup" aria-label="Job post">
       {% for p in job_plans %}
@@ -119,6 +120,7 @@
       </label>
       {% endfor %}
       </div>
+      {% endif %}
     </div>
 
     <!-- STEP 4 -->
@@ -163,8 +165,8 @@
   <div class="w-14 h-14 rounded-full bg-mint-soft flex items-center justify-center mx-auto mb-4">
     <i data-lucide="check-circle-2" class="w-7 h-7" style="color:#0E7A64"></i>
   </div>
-  <h3 class="font-display font-semibold text-lg text-navy">Your job is live.</h3>
-  <p class="text-sm text-ink/60 mt-1.5 max-w-xs mx-auto">Candidates can now find and apply to your role from Find Jobs.</p>
+  <h3 class="font-display font-semibold text-lg text-navy">{{ 'Your job was sent.' if resend else 'Your job is live.' }}</h3>
+  <p class="text-sm text-ink/60 mt-1.5 max-w-xs mx-auto">{{ 'JOBFLEX checks it now. You get a notice when it is online.' if resend else 'Candidates can now find and apply to your role from Find Jobs.' }}</p>
   <a href="/dashboard/employer" class="btn btn-primary mt-6">Go to Dashboard</a>
 </div>
 

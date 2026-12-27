@@ -22,7 +22,7 @@
       <div>
         <h1 class="font-display text-2xl font-bold">Invoice {{ invoice.number }}</h1>
         <p class="text-sm mt-1">Date: {{ invoice.date }}</p>
-        <p class="text-sm">Status: {{ 'Demo, no money was taken' if not stripe_enabled and demo_enabled else 'Paid' }}</p>
+        <p class="text-sm">Status: {{ 'Demo, no money was taken' if not stripe_enabled and demo_enabled else invoice.status }}</p>
       </div>
       <div class="text-sm">
         <p class="font-bold">JOBFLEX PTY LTD</p>
@@ -38,9 +38,12 @@
     </div>
     <table class="w-full text-sm text-left mt-8">
       <thead><tr class="border-b border-grey-line"><th class="py-2">Item</th><th class="py-2 text-right">Amount ({{ currency }})</th></tr></thead>
-      <tbody><tr class="border-b border-grey-line"><td class="py-3">Job listing, 30 days: {{ invoice.job }}</td><td class="py-3 text-right">{{ '%.2f'|format(invoice.amount) }}</td></tr></tbody>
+      <tbody><tr class="border-b border-grey-line"><td class="py-3">Job listing{% if invoice.days %}, {{ invoice.days|period }}{% endif %}: {{ invoice.job }}</td><td class="py-3 text-right">{{ '%.2f'|format(invoice.amount) }}</td></tr></tbody>
       <tfoot><tr><th class="py-3">Total</th><th class="py-3 text-right">A${{ '%.2f'|format(invoice.amount) }}</th></tr></tfoot>
     </table>
+    {% if invoice.refunded %}
+    <p class="text-sm mt-4">Refunded: <strong>A${{ '%.2f'|format(invoice.refunded) }}</strong>{% if invoice.payment_amount != invoice.amount %} of the A${{ '%.2f'|format(invoice.payment_amount) }} payment for several jobs{% endif %}</p>
+    {% endif %}
     <p class="text-xs mt-8">This is a record of your payment. It is not a tax invoice. Contact us if you need one.</p>
   </article>
 </div>

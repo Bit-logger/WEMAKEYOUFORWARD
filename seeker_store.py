@@ -3,10 +3,12 @@ import json
 import logging
 from datetime import datetime, timezone
 
+from flask import g, has_request_context
+
 import cv_files
 import encryption as enc
 import profile_store
-from db import delete_login, get_db
+from db import Unavailable, already_exists, delete_login, get_db, service_down
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +32,7 @@ def _now():
 
 
 def _one(table, **filters):
-    """First matching row (decrypted), or None. Database errors are logged, never raised."""
+    """First matching row (decrypted), or None. Raises Unavailable when the database does not answer."""
     try:
         q = get_db().table(table).select("*")
         for key, value in filters.items():
@@ -39,6 +41,8 @@ def _one(table, **filters):
         return enc.decrypt_row(table, rows[0]) if rows else None
     except Exception as exc:
         log.warning("Supabase query on %s failed: %s", table, exc)
+        if service_down(exc):
+            raise Unavailable(table) from exc
         return None
 
 
@@ -237,6 +241,17 @@ def applied_job_ids(seeker_id):
     return {r["job_id"] for r in rows}
 
 
+def _insert_once(table, values):
+    """False when the row is there already: the same button was pressed twice at the same moment."""
+    try:
+        get_db().table(table).insert(values).execute()
+        return True
+    except Exception as exc:
+        if not already_exists(exc):
+            raise
+        return False
+
+
 def add_application(seeker_id, job_id, cover_note="", answers=()):
     apps = get_db().table("applications")
     if apps.select("id").eq("seeker_id", seeker_id).eq("job_id", job_id).limit(1).execute().data:
@@ -244,8 +259,7 @@ def add_application(seeker_id, job_id, cover_note="", answers=()):
     values = {"seeker_id": seeker_id, "job_id": job_id, "cover_note": cover_note}
     if answers:                                         # the column comes with migration_009, like the questions
         values["answers"] = list(answers)
-    get_db().table("applications").insert(enc.encrypt_row("applications", values)).execute()
-    return True
+    return _insert_once("applications", enc.encrypt_row("applications", values))
 
 
 def get_application(seeker_id, application_id):
@@ -261,16 +275,26 @@ def remove_application(seeker_id, application_id):
 
 # ---------------------------------------------------------- saved jobs --
 def saved_job_ids(seeker_id):
+    """Newest first. Asked once per page: the menu and the page itself both need it."""
+    known = g.setdefault("saved_job_ids", {}) if has_request_context() else {}
+    if seeker_id not in known:
+        known[seeker_id] = _read_saved_job_ids(seeker_id)
+    return list(known[seeker_id])
+
+
+def _read_saved_job_ids(seeker_id):
     rows = get_db().table("saved_jobs").select("job_id").eq("seeker_id", seeker_id) \
         .order("saved_at", desc=True).execute().data or []
     return [r["job_id"] for r in rows]
 
 
 def toggle_saved(seeker_id, job_id):
+    if has_request_context():
+        g.pop("saved_job_ids", None)
     if _one("saved_jobs", seeker_id=seeker_id, job_id=job_id):
         get_db().table("saved_jobs").delete().eq("seeker_id", seeker_id).eq("job_id", job_id).execute()
         return False
-    get_db().table("saved_jobs").insert({"seeker_id": seeker_id, "job_id": job_id}).execute()
+    _insert_once("saved_jobs", {"seeker_id": seeker_id, "job_id": job_id})
     return True
 
 

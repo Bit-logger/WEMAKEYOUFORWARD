@@ -70,6 +70,7 @@ No secrets. `AZURE_DEPLOY_ENABLED` (`true` switches deployment on), `AZURE_WEBAP
    then `python tools/split_profiles.py --run`. Without 010 profiles stay in `seeker_profiles`.
    Before the version with the AI resume generator is deployed, run `supabase/migration_012_resume_content.sql` (keeps the
    resume a job seeker created). Without it the resume can be created and downloaded, but not saved.
+   Then `supabase/migration_013_order_payment.sql`. Without it invoices do not show refunds or the number of days.
 2. Authentication -> URL Configuration: Site URL = `PUBLIC_BASE_URL`; Redirect URLs:
    `/seeker/reset`, `/employer/reset`, `/seeker/google/callback`, `/employer/google/callback` on that domain.
 3. Optional, safer against email scanners that open links: Authentication -> Emails -> Reset password, use

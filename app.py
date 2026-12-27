@@ -8,8 +8,10 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 load_dotenv()
 
+import httpx
 from flask import Flask, Response, abort, g, render_template, session, jsonify, request, redirect, url_for, send_file, flash
 from markupsafe import escape
+from postgrest.exceptions import APIError
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -50,7 +52,7 @@ import compression
 import excel_service
 import security
 import seeker_store as store
-from reviews import company_key as _slug
+from db import company_key as _slug
 from employer_auth import company_email_required, current_company, current_employer, employer_required
 from seeker_auth import current_seeker, seeker_required
 
@@ -493,7 +495,8 @@ def job_details(job_id):
     if job["status"] != "Approved" and not (is_owner or ended):
         return render_template("404.html"), 404
     if job["status"] == "Approved" and not is_owner:
-        job_store.add_view(job_id)
+        if insights.first_visit(job_id):
+            job_store.add_view(job_id)
         if me:
             insights.remember_view(job_id)
     percent, cv = 0, None
@@ -559,12 +562,16 @@ def employer_dashboard():
 @app.route("/post-job")
 @company_email_required
 def post_job():
-    draft = None
-    if request.args.get("job"):                 # edit a draft that is not paid for yet
-        draft = job_store.own_draft(current_employer(), request.args["job"])
+    draft, resend = None, False
+    if request.args.get("job"):                 # edit a draft that is not paid for yet, or an ad an admin rejected
+        draft = job_store.own_editable(current_employer(), request.args["job"])
         if not draft:
             return render_template("404.html"), 404
-    return render_template("post_job.html", draft=draft and job_store.form_values(draft), industries=data.INDUSTRIES, job_types=data.JOB_TYPES,
+        resend = draft["status"] == "Rejected" and job_store.is_paid(draft)
+        first, last = (d.isoformat() for d in excel_service.closing_limits())
+        if resend and not first <= draft["closing_date"] <= min(last, au_time.day(draft["live_until"])):
+            draft["closing_date"] = ""          # the paid days decide
+    return render_template("post_job.html", draft=draft and job_store.form_values(draft), resend=resend, industries=data.INDUSTRIES, job_types=data.JOB_TYPES,
                             work_modes=data.WORK_MODES, experience_levels=data.EXPERIENCE_LEVELS,
                             locations=data.LOCATIONS, closing_limits=excel_service.closing_limits(),
                             max_questions=questions.MAX_QUESTIONS)
@@ -699,6 +706,9 @@ def api_admin_location_scope():
 @app.errorhandler(HTTPException)
 def http_error(e):
     """The API always answers in JSON, also for errors."""
+    down = getattr(e, "original_exception", None)
+    if isinstance(down, db.Unavailable):        # the database went away while another error page was being made
+        return database_down(down)
     if not request.path.startswith("/api/"):
         return e
     messages = {400: "The request is not valid.", 403: "This page is out of date. Reload it and try again. (API: send the X-CSRF-Token header.)",
@@ -717,6 +727,26 @@ def not_found(e):
     if request.path.startswith("/api/"):
         return jsonify({"ok": False, "error": "Endpoint not found."}), 404
     return render_template("404.html"), 404
+
+
+@app.errorhandler(db.Unavailable)
+@app.errorhandler(httpx.TransportError)
+@app.errorhandler(ConnectionError)
+@app.errorhandler(TimeoutError)
+@app.errorhandler(APIError)
+def database_down(exc):
+    """"Try again soon" instead of "not found" or an error page. The page uses no account or database data."""
+    if not db.service_down(exc):
+        raise exc
+    app.logger.error("Database not available (%s) on %s", type(exc).__name__, request.endpoint)
+    if request.path.startswith("/api/"):
+        resp = jsonify({"ok": False, "error": "JOBFLEX is not available right now. Please try again in a minute."})
+    else:
+        resp = app.make_response(app.jinja_env.get_template("503.html").render())
+    resp.status_code = 503
+    resp.headers["Retry-After"] = "30"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 # --------------------------------------------------------------- API ----
@@ -796,9 +826,9 @@ def _draft(payload, job):
 @app.put("/api/employer/jobs/<int:job_id>")
 @company_email_required
 def api_edit_draft(job_id):
-    """Change a draft. A job that is online or was paid for can't be changed here."""
+    """Change a draft, or correct a rejected ad and send it to the admin again. An ad that is online can't be changed."""
     payments.guard_json()
-    before = job_store.own_draft(current_employer(), job_id)
+    before = job_store.own_editable(current_employer(), job_id)
     if not before:
         return jsonify({"ok": False, "error": "Draft not found."}), 404
     payload = request.get_json(silent=True) or {}
@@ -810,9 +840,10 @@ def api_edit_draft(job_id):
         return error
     if before["questions"]:                             # not sent: keep them; sent empty: remove them
         row.setdefault("questions", [] if "questions" in payload else before["questions"])
-    if not job_store.save_draft(current_employer(), job_id, row):
+    status = job_store.save_edit(current_employer(), before, row)
+    if not status:
         return jsonify({"ok": False, "error": "This job is no longer a draft."}), 409
-    return jsonify({"ok": True, "job_id": job_id})
+    return jsonify({"ok": True, "job_id": job_id, "status": status})
 
 
 @app.post("/api/checkout")
@@ -918,7 +949,7 @@ def _admin_reason():
 @app.post("/api/admin/jobs/<int:job_id>/moderate")
 def api_moderate(job_id):
     admin_auth.require_admin()
-    action = (request.json or {}).get("action")
+    action = v.text(request.get_json(silent=True) or {}, "action")
     job = data.get_job(job_id)
     if not job:
         return jsonify({"ok": False}), 404

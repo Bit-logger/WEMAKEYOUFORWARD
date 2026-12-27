@@ -161,11 +161,7 @@ SAME_LOGIN = ("This email already has a JOBFLEX password. Your account is ready:
               "\u201cForgot password?\u201d to set a new one.")
 
 
-def service_down(exc):
-    """True when Supabase could not answer at all. That is not a wrong password, so it must not lock the person out."""
-    import httpx
-    status = getattr(exc, "status", None)
-    return isinstance(exc, (httpx.TransportError, OSError)) or (isinstance(status, int) and (status in (0, 429) or status >= 500))
+service_down = db.service_down          # not a wrong password, so it must not lock the person out
 
 
 def login_exists(result=None, exc=None):

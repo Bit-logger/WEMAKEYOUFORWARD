@@ -31,6 +31,21 @@ def _key(text):
     return re.sub(r"[^a-z0-9+#]", "", (text or "").lower())
 
 
+def _singular(key):
+    """'restapis' -> 'restapi'. Short names such as 'aws' keep their s."""
+    return key[:-1] if len(key) > 4 and key.endswith("s") else key
+
+
+_PHRASE_WORDS = 5
+
+
+def _mentioned(text):
+    """Every skill the text can name: each word, and up to _PHRASE_WORDS words in a row, in the form _key gives them.
+    Only whole words count: 'JavaScript' does not mention Java, and 'good' does not mention Go."""
+    words = [_key(w) for w in re.findall(r"[a-z0-9+#]+(?:&[a-z0-9]+)*", (text or "").lower())]     # R&D is one word
+    return {_singular("".join(words[i:i + n])) for n in range(1, _PHRASE_WORDS + 1) for i in range(len(words) - n + 1)}
+
+
 def _title_tokens(text):
     words = re.findall(r"[a-z0-9+#]+", (text or "").lower())
     return {_SYNONYMS.get(w, w) for w in words if len(w) > 1 and w not in _STOP}
@@ -46,22 +61,26 @@ def _blob(profile, resume):
         parts += [e.get("title", ""), e.get("description", "")]
     for e in profile.get("education", []):
         parts.append(e.get("qualification", ""))
-    return " ".join(parts).lower()
+    return " ".join(parts)
 
 
-def score_job(job, profile, resume=None):
-    """Return (score, matched_skills) for one job."""
-    declared = {_key(s) for s in profile.get("skills", []) + profile.get("interests", [])}
-    blob = re.sub(r"[^a-z0-9+# ]", "", _blob(profile, resume))
-    blob_nospace = blob.replace(" ", "")
+def _skills_of(profile, resume=None):
+    """(skills the person listed, skills their resume and history mention)"""
+    declared = {_singular(_key(s)) for s in profile.get("skills", []) + profile.get("interests", [])}
+    return declared, _mentioned(_blob(profile, resume))
+
+
+def score_job(job, profile, resume=None, skills=None):
+    """Return (score, matched_skills) for one job. skills: _skills_of(...), when many jobs are scored for one person."""
+    declared, mentioned = skills or _skills_of(profile, resume)
 
     credit, matched = 0.0, []
     for tag in job["tags"]:
-        k = _key(tag)
+        k = _singular(_key(tag))
         if k and k in declared:
             credit += 1.0
             matched.append(tag)
-        elif k and k in blob_nospace:
+        elif k and k in mentioned:
             credit += 0.6
             matched.append(tag)
     skills_pts = W_SKILLS * (credit / len(job["tags"])) if job["tags"] else 0
@@ -89,11 +108,11 @@ def score_job(job, profile, resume=None):
 
 def rank_jobs(jobs, profile, resume=None, exclude_ids=()):
     """All live jobs at or above MATCH_THRESHOLD, best first."""
-    ranked = []
+    ranked, skills = [], _skills_of(profile, resume)
     for job in jobs:
         if job["status"] != "Approved" or job.get("ended") or job["id"] in exclude_ids:
             continue
-        score, matched = score_job(job, profile, resume)
+        score, matched = score_job(job, profile, resume, skills)
         if score >= MATCH_THRESHOLD:
             ranked.append({"job": job, "score": score, "matched": matched})
     ranked.sort(key=lambda m: (-m["score"], m["job"]["posted_days_ago"], m["job"]["id"]))

@@ -256,7 +256,7 @@ def _publish_job(employer_id, job_id, pkg):
     return True
 
 
-def publish_paid_jobs(employer_id, job_ids, pkg, since=None):
+def publish_paid_jobs(employer_id, job_ids, pkg, since=None, session_id=None):
     """Publish every job in a paid order and record one order line per job. Returns how many went live.
     since: when an earlier attempt at this same payment started; its jobs do not get the days (or the order) twice."""
     ordered = job_store.ordered_since(job_ids, since) if since else set()
@@ -267,7 +267,7 @@ def publish_paid_jobs(employer_id, job_ids, pkg, since=None):
                          _at_or_after(job.get("live_from") or job.get("published_at"), since))
         if published or _publish_job(employer_id, job_id, pkg):
             if job_id not in ordered:
-                job_store.record_order(employer_id, job_id, pkg)
+                job_store.record_order(employer_id, job_id, pkg, session_id)
             live += 1
     if live:
         job_alerts.start()
@@ -328,7 +328,7 @@ def fulfill(cs, source="return_page"):
         return False, None
 
     def publish(since):
-        if publish_paid_jobs(employer_id, job_ids, pkg, since) != count:
+        if publish_paid_jobs(employer_id, job_ids, pkg, since, sid) != count:
             raise NotApplied("a paid job was not found")
 
     pi = _intent_id(cs)

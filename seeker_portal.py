@@ -647,6 +647,9 @@ def api_application_remove(application_id):
     app_row = store.get_application(row["id"], application_id)
     if not app_row or not store.remove_application(row["id"], application_id):
         return jsonify({"ok": False, "error": "Application not found."}), 404
+    job = data.get_job(app_row["job_id"])
+    if job and app_row["status"] not in job_store.ANSWERED:
+        inbox.application_withdrawn(job)
     return jsonify({"ok": True})
 
 

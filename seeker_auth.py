@@ -90,7 +90,7 @@ def create_account(full_name, email, password):
     errors = {}
     if len(full_name) < 2:
         errors["full_name"] = "Enter your full name."
-    if err := v.validate_email(email):
+    if err := v.validate_new_email(email):
         errors["email"] = err
     if err := v.validate_new_password(password):
         errors["password"] = err
@@ -324,6 +324,8 @@ def google_callback():
                 store.update_seeker(row["id"], full_name=full_name)
             seeker_id = row["id"]
         else:
+            if v.is_throwaway_email(email):
+                return fail(v.THROWAWAY_ERROR)
             seeker_id = store.create_seeker(email, full_name, password_hash=None, google_sub=google_sub)
         _start_session(seeker_id)
         return redirect(next_url or url_for("seeker_dashboard"))
