@@ -7,8 +7,8 @@
             if demo_role == 'employer' else 'Discover Jobs' }}</span></div>
         <h1 id="nx-discover-title">{{ 'Job Market' if demo_role == 'employer' else 'Discover' }} <span>{{ 'Overview' if
             demo_role == 'employer' else 'Jobs' }}</span></h1>
-        <p>{{ 'Explore open roles, active hiring demands and compensation benchmarks worldwide.' if demo_role ==
-          'employer' else 'Find the right opportunity anywhere in the world and take the next step in your career.' }}</p>
+        <p>{{ 'Explore open roles, active hiring demands and compensation benchmarks.' if demo_role ==
+          'employer' else 'Find the right opportunity and take the next step in your career.' }}</p>
       </div>
     </section>
 
@@ -19,7 +19,7 @@
       </label>
       <label class="nx-discover-field nx-field-location">
         <i data-lucide="map-pin"></i><span class="nx-discover-field-copy"><small>Location</small><input
-            id="filter-location" type="search" data-geo-search placeholder="Any city or country (e.g. Hyd, Mel)" aria-label="Location"></span><i
+            id="filter-location" type="search" data-geo-search placeholder="City or state (e.g. Syd, Mel)" aria-label="Location"></span><i
           data-lucide="chevron-down" class="nx-field-chevron"></i>
       </label>
       <label class="nx-discover-field nx-field-select">
@@ -129,7 +129,7 @@
 
         <section class="nx-discover-side-panel nx-discover-categories-panel">
           <div class="nx-discover-side-heading">
-            <h2>Explore by Category</h2><a href="#categories" id="discover-view-categories">View all <i
+            <h2>Explore by Category</h2><a href="#discover-more-panel" id="discover-view-categories">View all <i
                 data-lucide="arrow-right"></i></a>
           </div>
           <div class="nx-discover-categories-list">

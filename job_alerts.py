@@ -35,6 +35,11 @@ SYNONYMS = {"dev": "developer", "developer": "engineer", "engineer": "developer"
             "infosec": "security", "cyber": "security"}
 
 
+# "New South Wales" and "NSW" are the same place: adverts are written both ways.
+STATES = {"nsw": "new south wales", "vic": "victoria", "qld": "queensland", "wa": "western australia",
+          "sa": "south australia", "tas": "tasmania", "act": "australian capital territory", "nt": "northern territory"}
+
+
 # ------------------------------------------------------------- matching --
 def _norm(value):
     return " ".join(re.sub(r"[^a-z0-9+#.\s]", " ", str(value or "").lower()).split())
@@ -49,16 +54,30 @@ def title_matches(keywords, title):
                or (w is wanted[-1] and any(t.startswith(w) for t in words)) for w in wanted)
 
 
+def place_words(location, mode=""):
+    """The words a job's place can be found by, with both names of an Australian state."""
+    place = f" {_norm(location)} "
+    extra = [f"{code} {name} australia" for code, name in STATES.items() if f" {code} " in place or f" {name} " in place]
+    return f"{place}{' '.join(extra)} {_norm(mode)} "
+
+
+def place_matches(wanted, location, mode=""):
+    """"Syd" finds Sydney. A state's short name must be a whole word: "WA" is not Wagga Wagga."""
+    words, first = _norm(wanted).split(), _norm((wanted or "").split(",")[0])
+    place = place_words(location, mode)
+
+    def found(text):
+        return f" {text} " in place if text in STATES else f" {text}" in place
+    return not words or bool(first and found(first)) or all(found(w) for w in words)
+
+
 def matches(search, job):
     """The same rules as the Discover Jobs page (discover-jobs-reference.js)."""
     f = search.get("filters") or {}
     if not title_matches(search.get("keywords"), job["title"]):
         return False
-    wanted = search.get("location") or ""
-    if _norm(wanted):
-        place, first = f"{_norm(job['location'])} {_norm(job['mode'])}", _norm(wanted.split(",")[0])
-        if not (first and first in place) and not all(w in place for w in _norm(wanted).split()):
-            return False
+    if not place_matches(search.get("location"), job["location"], job["mode"]):
+        return False
     for key, field in (("industries", "industry"), ("types", "type"), ("modes", "mode")):
         if f.get(key) and job[field] not in f[key]:
             return False

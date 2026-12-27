@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Salary Guide — JOBFLEX{% endblock %}
+{% block description %}See what employers offer for each job, industry and experience level, from real job adverts on JOBFLEX.{% endblock %}
 {% macro dollars(n) %}${{ '{:,.0f}'.format(n) }}{% endmacro %}
 {% block content %}
 {% set field = 'w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo' %}

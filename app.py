@@ -130,6 +130,10 @@ def current_role():
     return role
 
 
+PUBLIC_PAGES = {"index", "jobs", "job_details", "companies", "company_jobs", "salary_guide_page", "career_resources",
+                "contact", "privacy", "terms"}
+
+
 @app.context_processor
 def inject_globals():
     employer = current_employer()
@@ -165,6 +169,10 @@ def inject_globals():
         "site_text": site_content.page,                     # texts the admin can change
         "announcement": site_content.announcement,
         "demo_enabled": auth_common.demo_enabled(),
+        "this_year": datetime.now(au_time.ZONE).year,
+        # Only these pages get a search engine description and a public address: the admin address never does.
+        "public_page": _public_base() + request.path if request.endpoint in PUBLIC_PAGES else "",
+        "public_image": _public_base() + url_for("static", filename="images/jobflex-logo.png"),
     }
 
 
@@ -351,7 +359,7 @@ def jobs():
         experience_levels=data.EXPERIENCE_LEVELS,
         salary_label=data.salary_label,
         searches=job_alerts.for_seeker(current_seeker()["id"])[:3] if current_seeker() else [],
-        frequencies=job_alerts.FREQUENCIES, synonyms=job_alerts.SYNONYMS,
+        frequencies=job_alerts.FREQUENCIES, synonyms=job_alerts.SYNONYMS, states=job_alerts.STATES,
     )
 
 

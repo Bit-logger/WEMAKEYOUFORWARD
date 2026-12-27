@@ -8,6 +8,19 @@
 <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='images/favicon.ico') }}">
 <link rel="apple-touch-icon" sizes="192x192" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}">
 <title>{% block title %}JOBFLEX — Find work that moves you forward{% endblock %}</title>
+{% if public_page %}
+{# Shown by Google and when a link is shared. The address has no filters, so every page counts once. #}
+{% set about_page %}{% block description %}Find jobs from employers who are hiring now, see salaries, apply online and follow every application on JOBFLEX.{% endblock %}{% endset %}
+<meta name="description" content="{{ about_page|striptags }}">
+<link rel="canonical" href="{{ public_page }}">
+<meta property="og:site_name" content="JOBFLEX">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ self.title()|striptags }}">
+<meta property="og:description" content="{{ about_page|striptags }}">
+<meta property="og:url" content="{{ public_page }}">
+<meta property="og:image" content="{{ public_image }}">
+<meta name="twitter:card" content="summary">
+{% endif %}
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -322,7 +335,7 @@
 {% block site_footer %}
 {% if app_shell %}
 <footer class="nx-shell-footer">
-  <span>© 2026 JOBFLEX · Global careers marketplace</span>
+  <span>© {{ this_year }} JOBFLEX · Careers marketplace</span>
   <span class="flex items-center gap-4">
     <a href="{{ url_for('jobs') }}" class="hover:text-mint">Jobs</a>
     <a href="{{ url_for('companies') }}" class="hover:text-mint">Companies</a>
@@ -363,7 +376,7 @@
       </ul>
     </div>
   </div>
-  <div class="border-t border-white/10 py-5 text-center text-xs text-cream/35">© 2026 {{ contact_text.company }} (ACN {{ contact_text.acn }}). All rights reserved.</div>
+  <div class="border-t border-white/10 py-5 text-center text-xs text-cream/35">© {{ this_year }} {{ contact_text.company }} (ACN {{ contact_text.acn }}). All rights reserved.</div>
 </footer>
 {% endif %}
 {% endblock %}

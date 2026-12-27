@@ -69,6 +69,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     toggleUserMenu(false);
     document.getElementById('user-menu-btn')?.focus();
+    if (document.getElementById('mobile-nav-drawer')?.classList.contains('open')) {
+      closeMobileNav();
+      document.getElementById('mobile-nav-btn')?.focus();
+    }
   }
 });
 

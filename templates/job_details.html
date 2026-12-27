@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ job.title }} at {{ job.company }} — JOBFLEX{% endblock %}
+{% block description %}{{ job.title }} at {{ job.company }}, {{ job.location }}. {{ job.type }}, {{ job.mode }}. {{ job.about_role|striptags|truncate(90) }}{% endblock %}
 {% block content %}
 
 <div class="max-w-7xl mx-auto px-5 md:px-8 py-6 md:py-10">
