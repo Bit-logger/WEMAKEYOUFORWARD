@@ -85,6 +85,32 @@ def end_sessions(email):
         except Exception as exc:       # column missing until migration_007 has been run
             log.warning("Old sessions of %s not ended (%s). Run migration_007.", table, type(exc).__name__)
 
+
+def delete_login(email):
+    """Remove the email and password from Supabase Auth, after the account's own data is gone. One person can be a job
+    seeker and an employer with the same login, so it stays while the other account exists. Never raises: the data is
+    already deleted. Returns True when no login is left."""
+    email = (email or "").strip().lower()
+    try:
+        for table in ("seekers", "employers"):
+            if not email or get_db().table(table).select("id").eq("email", email).limit(1).execute().data:
+                return False
+        admin, page, size = get_db().auth.admin, 1, 1000
+        while True:                     # Supabase has no "find by email"
+            users = admin.list_users(page=page, per_page=size)
+            for user in users:
+                if (user.email or "").lower() == email:
+                    admin.delete_user(user.id)
+                    return True
+            if not users:
+                return True
+            page += 1
+    except Exception as exc:            # never log the address
+        log.error("A deleted account's login could not be removed (%s). Remove it in Supabase > Authentication > "
+                  "Users.", type(exc).__name__)
+        return False
+
+
 def get_company(employer_id):
     company = _one("companies", employer_id=employer_id)
     if not company: return None

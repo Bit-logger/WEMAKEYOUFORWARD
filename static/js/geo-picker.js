@@ -125,6 +125,7 @@
     var required = root.hasAttribute('data-required');
     var st = { code: '', country: '', state: '', district: '', city: '', labels: ['State / Region', 'District', 'City / Area'], hasState: true, hasDistrict: false };
 
+    var id = 'geo-' + name + '-' + Math.random().toString(36).slice(2, 7) + '-';       // ties each label to its box
     root.innerHTML =
       '<div class="geo-grid">' +
       f('country', 'Country', 'Start typing, e.g. Aus or India') +
@@ -133,8 +134,8 @@
       '<input type="hidden" name="' + name + '"><input type="hidden" name="' + name + '_country"><input type="hidden" name="' + name + '_state">' +
       '<input type="hidden" name="' + name + '_district"><input type="hidden" name="' + name + '_city">';
     function f(key, label, ph) {
-      return '<div class="geo-field" data-f="' + key + '"' + (key === 'country' ? '' : ' hidden') + '><label>' + label + (required && key === 'country' ? ' *' : '') + '</label>' +
-        '<input class="' + cls + '" data-k="' + key + '" placeholder="' + ph + '" ' + (key === 'country' && required ? 'required' : '') + '></div>';
+      return '<div class="geo-field" data-f="' + key + '"' + (key === 'country' ? '' : ' hidden') + '><label for="' + id + key + '">' + label + (required && key === 'country' ? ' *' : '') + '</label>' +
+        '<input id="' + id + key + '" class="' + cls + '" data-k="' + key + '" placeholder="' + ph + '" ' + (key === 'country' && required ? 'required' : '') + '></div>';
     }
     var $ = function (k) { return root.querySelector('[data-k="' + k + '"]'); };
     var box = function (k) { return root.querySelector('[data-f="' + k + '"]'); };

@@ -156,6 +156,25 @@ def request_password_reset(email, endpoint):
                                  getattr(exc, "code", ""))
 
 
+UNAVAILABLE = "Login is not available right now. Please try again in a few minutes."
+SAME_LOGIN = ("This email already has a JOBFLEX password. Your account is ready: log in with that password, or choose "
+              "\u201cForgot password?\u201d to set a new one.")
+
+
+def service_down(exc):
+    """True when Supabase could not answer at all. That is not a wrong password, so it must not lock the person out."""
+    import httpx
+    status = getattr(exc, "status", None)
+    return isinstance(exc, (httpx.TransportError, OSError)) or (isinstance(status, int) and (status in (0, 429) or status >= 500))
+
+
+def login_exists(result=None, exc=None):
+    """Supabase's two ways to say that this email has a login already, for example as the other account type."""
+    if exc is not None:
+        return getattr(exc, "code", None) in ("user_already_exists", "email_exists")
+    return getattr(getattr(result, "user", None), "identities", None) == []
+
+
 CONFIRM_FIRST = "Confirm your email address first. We have sent you a new link: open it, then log in here."
 
 

@@ -299,7 +299,7 @@
       {% for m in matches[:4] %}
       {% set j = m.job %}
       {% set is_saved = j.id in saved_ids %}
-      <article class="rounded-2xl p-4 border border-white/10 bg-white/[0.035] nx-lift flex flex-col">
+      <article class="min-w-0 rounded-2xl p-4 border border-white/10 bg-white/[0.035] nx-lift flex flex-col">
         <div class="flex items-start justify-between gap-2">
           <div class="flex items-center gap-2.5 min-w-0">
             <span class="w-10 h-10 rounded-xl text-white font-bold text-xs inline-flex items-center justify-center shrink-0 shadow-lg ring-1 ring-white/15" {{ css_style('background:' ~ j.company_color) }}>{{ j.company_initials }}</span>

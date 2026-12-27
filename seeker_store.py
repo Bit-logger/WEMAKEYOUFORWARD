@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import cv_files
 import encryption as enc
 import profile_store
-from db import get_db
+from db import delete_login, get_db
 
 log = logging.getLogger(__name__)
 
@@ -91,9 +91,11 @@ def delete_seeker_account(seeker_id):
     try:
         cv_files.delete(seeker_id)          # first: if the file cannot be removed, nothing else is
         db = get_db()
+        email = (_one("seekers", id=seeker_id) or {}).get("email")
         for table in ("saved_jobs", "applications", "seeker_resumes", "seeker_profiles"):
             db.table(table).delete().eq("seeker_id", seeker_id).execute()
         db.table("seekers").delete().eq("id", seeker_id).execute()
+        delete_login(email)
         return True
     except Exception as exc:
         log.error("Failed to delete seeker %s: %s", seeker_id, exc)

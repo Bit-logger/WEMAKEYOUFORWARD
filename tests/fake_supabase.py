@@ -321,6 +321,16 @@ class _Auth:
         return SimpleNamespace(user=SimpleNamespace(email=body["email"], identities=[{"provider": "email"}]),
                                session=None)
 
+    @property
+    def admin(self):
+        """Only the calls that remove a login."""
+        def list_users(page=1, per_page=50):
+            return [SimpleNamespace(id=f"id-{e}", email=e) for e in list(self.db.users)[(page - 1) * per_page:page * per_page]]
+
+        def delete_user(user_id):
+            del self.db.users[user_id.removeprefix("id-")]
+        return SimpleNamespace(list_users=list_users, delete_user=delete_user)
+
     def sign_in_with_password(self, body):
         if self.db.users.get(body["email"]) != body["password"]:
             raise APIError("invalid_credentials", "Invalid login credentials")
