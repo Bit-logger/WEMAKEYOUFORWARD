@@ -18,13 +18,13 @@ class ResumeAndInterviewTests(unittest.TestCase):
         self.client.environ_base["HTTP_X_CSRF_TOKEN"] = "tok"
 
     # ------------------------------------------------------------ resume --
-    def test_resume_check_says_where_the_score_comes_from(self):
+    def test_resume_check_says_who_wrote_it_and_gives_no_score(self):
         res = self.client.post("/api/seeker/resume/analyze", data={"target_role": "Backend Engineer", "resume_text": RESUME})
         self.assertEqual(res.status_code, 200)
         report = res.get_json()["report"]
         self.assertEqual(report["source"], "basic")
-        self.assertTrue(0 <= report["ats_score"] <= 100)
-        self.assertTrue(report["points_to_increase_weightage"])
+        self.assertNotIn("score", " ".join(report))
+        self.assertTrue(report["improve"])
 
     # --------------------------------------------------------- interview --
     def make_plan(self, days=5):

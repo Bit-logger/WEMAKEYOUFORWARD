@@ -54,7 +54,7 @@ Run the tests (no keys or database needed, they use an offline copy): `pip insta
 `python -m pytest tests`
 
 Accounts, jobs, applications, messages, alerts and payments are stored in Supabase. Run the files in `supabase/` in number
-order, up to `migration_011_indexes.sql`.
+order, up to `migration_012_resume_content.sql`.
 
 ## Job seeker accounts (real authentication)
 
@@ -67,7 +67,7 @@ Job seekers have the same production-style auth as employers, using the same loo
 | `/jobs` | Find Jobs (Save and Apply need a seeker login; visitors are sent to log in and brought back) |
 | `/seeker/profile` | My Profile: Basic info, Education, Skills & interests, Work experience, Additional details |
 | `/seeker/applications` | My Applications: status set by the employer (Applied / Shortlisted / Interview / Offer / Hired / Rejected), interview details, feedback, withdraw |
-| `/seeker/resume` | Resume Builder: 3 templates, live preview, Download PDF (browser print → Save as PDF) |
+| `/seeker/resume` | Resume Studio: AI resume generator, written review, 3 templates, edit on the page, Word file and PDF (browser print → Save as PDF) |
 | `/seeker/matches` | All matches (JOBFLEX is free for job seekers) |
 | `/seeker/alerts` | Saved searches and job alerts |
 | `/seeker/messages` · `/seeker/notifications` | Messages with employers · the bell |

@@ -32,7 +32,7 @@ SCHEMA = {
                             no_experience=False, skills=[], interests=[], pref_job_type="", pref_work_mode="",
                             pref_location="", work_rights="", linkedin="", portfolio="", updated_at=NOW,
                             visible_to_employers=True),
-    "seeker_resumes": dict(seeker_id=None, template="modern", summary="", target_role="", updated_at=NOW),
+    "seeker_resumes": dict(seeker_id=None, template="modern", summary="", target_role="", content="", updated_at=NOW),
     "applications": dict(seeker_id=None, job_id=None, status="Applied", cover_note="", applied_at=NOW,
                          updated_at=NOW, stage="New", interview_at=None, interview_details=None, feedback=None, answers=None),
     "saved_jobs": dict(seeker_id=None, job_id=None, saved_at=NOW),

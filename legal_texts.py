@@ -25,7 +25,7 @@ PRIVACY_SECTIONS = [
     ('3. Purpose and Use of Information',
      'Your information is processed for the following operational purposes:\n\n'
      '- Facilitating job applications between candidates and hiring organizations.\n'
-     '- Delivering AI-assisted resume ATS scoring and interview preparation roadmaps.\n'
+     '- Delivering AI-assisted resume writing, resume reviews and interview preparation roadmaps.\n'
      '- Verifying employer legitimacy and ABN registrations with the Australian Business Register '
      '(ABR).\n'
      '- Communicating critical service updates, application status transitions, and authentication '

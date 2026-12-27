@@ -13,6 +13,7 @@ import job_alerts
 import job_store
 import payments
 import seeker_auth
+import resume_builder
 import role_skills
 import seeker_portal
 import seeker_store as store
@@ -161,6 +162,7 @@ def _resume(seeker_id):
     profile = store.get_profile(seeker_id)
     fit = role_skills.for_profile(seeker_portal.target_role(profile, row), profile)
     return {**{k: row[k] for k in ("template", "summary", "updated_at")}, "target_role": fit["role"],
+            "content": resume_builder.clean(row.get("content") or ""),
             "role_skills_found": fit["have"], "role_skills_missing": fit["missing"]}
 
 
