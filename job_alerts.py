@@ -30,22 +30,29 @@ MAX_SEARCHES = 10
 CHECK_EVERY = 15 * 60
 CHOICES = {"industries": data.INDUSTRIES, "types": data.JOB_TYPES, "modes": data.WORK_MODES}
 # Discover Jobs uses the same words (sent to the page), so an alert finds what the search shows.
-SYNONYMS = {"dev": "developer", "developer": "engineer", "swe": "software engineer", "js": "javascript",
+SYNONYMS = {"dev": "developer", "developer": "engineer", "engineer": "developer", "swe": "software engineer", "js": "javascript",
             "ml": "machine learning", "ai": "machine learning", "ux": "design", "ui": "design", "hr": "people",
             "infosec": "security", "cyber": "security"}
 
 
 # ------------------------------------------------------------- matching --
 def _norm(value):
-    return " ".join(re.sub(r"[^a-z0-9+#.\s-]", " ", str(value or "").lower()).split())
+    return " ".join(re.sub(r"[^a-z0-9+#.\s]", " ", str(value or "").lower()).split())
+
+
+def title_matches(keywords, title):
+    """People search by role name: "java developer" finds Java developers, not every job that mentions Java.
+    Every word must be a word of the job title. The last one may be unfinished ("java dev")."""
+    wanted, title = _norm(keywords).split(), _norm(title)
+    words = title.split()
+    return all(w in words or (w in SYNONYMS and f" {SYNONYMS[w]}" in f" {title}")
+               or (w is wanted[-1] and any(t.startswith(w) for t in words)) for w in wanted)
 
 
 def matches(search, job):
     """The same rules as the Discover Jobs page (discover-jobs-reference.js)."""
     f = search.get("filters") or {}
-    text = " | ".join(_norm(x) for x in [job["title"], job["company"], " ".join(job.get("tags") or []), job["industry"],
-                                         job["location"], job["type"], job["mode"], job["experience"]])
-    if not all(w in text or (w in SYNONYMS and SYNONYMS[w] in text) for w in _norm(search.get("keywords")).split()):
+    if not title_matches(search.get("keywords"), job["title"]):
         return False
     wanted = search.get("location") or ""
     if _norm(wanted):
@@ -72,11 +79,11 @@ def clean(payload):
         filters["experience"] = raw["experience"]
     try:
         salary = min(max(int(raw.get("min_salary") or 0), 0), 1_000_000)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         salary = 0
     if salary:
         filters["min_salary"] = salary
-    frequency = payload.get("frequency")
+    frequency = v.text(payload, "frequency")
     return {"keywords": v.clean_text(payload.get("keywords"), 100), "location": v.clean_text(payload.get("location"), 160),
             "filters": filters, "frequency": frequency if frequency in FREQUENCIES else "daily"}
 
@@ -154,6 +161,7 @@ def check_soon(resp=None):
 def start():
     _last_check["at"] = time.monotonic()
     auth_common.in_background(run_due)
+    auth_common.in_background(inbox.job_end_notices)
 
 
 # ---------------------------------------------------------------- pages --
@@ -185,13 +193,13 @@ def api_create():
         log.error("Saved search not stored (%s). Run supabase/migration_008.", type(exc).__name__)
         return jsonify({"ok": False, "error": "Saved searches are not available right now."}), 503
     search = _view(row)
-    return jsonify({"ok": True, "search": {k: search[k] for k in ("id", "name", "details", "url", "frequency")}})
+    return jsonify({"ok": True, "search": {k: search[k] for k in ("id", "name", "details", "url", "frequency")}}), 201
 
 
 @api_bp.post("/api/seeker/searches/<int:search_id>/frequency")
 @seeker_required
 def api_frequency(search_id):
-    frequency = (request.get_json(silent=True) or {}).get("frequency")
+    frequency = v.text(request.get_json(silent=True) or {}, "frequency")
     if frequency not in FREQUENCIES:
         return jsonify({"ok": False, "error": "Choose how often you want this alert."}), 400
     done = get_db().table("saved_searches").update({

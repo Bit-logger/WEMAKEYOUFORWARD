@@ -99,7 +99,7 @@ def api_save(key):
         return _refused("Only people who applied to this company through JOBFLEX can review it.", 403)
     try:
         rating = int(form.get("rating") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         rating = 0
     if rating not in RATINGS:
         return _refused("Choose a rating.")

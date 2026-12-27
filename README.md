@@ -12,6 +12,23 @@ python app.py
 
 Then open **http://127.0.0.1:5000**.
 
+## Try it without the live database, and test the API in Postman
+
+`python app.py` uses the database in `.env`. To use test data only:
+
+```
+pip install -r requirements-dev.txt
+python tools/offline_server.py        # http://127.0.0.1:5050, test accounts are listed in that file
+```
+
+In Postman choose Import and select `postman/JOBFLEX.postman_collection.json`, fill in the emails and passwords under
+Variables, and run the folders from top to bottom. The website uses the same API. `tests/test_api.py` runs the whole
+collection too, so it can't go out of date.
+
+- POST and PUT need the header `X-CSRF-Token`. `GET /api/session` returns it, and the collection sends it for you.
+- 200 = done, 201 = created, 401 = log in, 403 = not allowed, 404 = not found, 422 = the fields in `errors` need fixing.
+- Employers need a company email address, to register, to log in and to post jobs. Each side can send 25 messages per application (`MESSAGE_LIMIT` in `inbox.py`).
+
 ## Employer accounts (real authentication)
 
 Employer registration, login, company-profile setup and the dashboard use Flask sessions:
@@ -37,7 +54,7 @@ Run the tests (no keys or database needed, they use an offline copy): `pip insta
 `python -m pytest tests`
 
 Accounts, jobs, applications, messages, alerts and payments are stored in Supabase. Run the files in `supabase/` in number
-order, up to `migration_009_questions_reviews.sql`.
+order, up to `migration_010_profile_tables.sql`.
 
 ## Job seeker accounts (real authentication)
 

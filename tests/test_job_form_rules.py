@@ -10,7 +10,7 @@ from tests.control_helpers import admin  # noqa: F401
 import app as app_module
 
 GOOD = {"title": "Chef", "description": "Cook good food.", "location": "Perth, WA, Australia", "industry": "Technology",
-        "type": "Full-time", "mode": "On-site", "salary_min": 60000, "salary_max": 70000,
+        "type": "Full-time", "mode": "On-site", "experience": "1-3 years", "salary_min": 60000, "salary_max": 70000,
         "responsibilities": "Cook\nClean", "requirements": "2 years of experience"}
 
 
@@ -18,7 +18,8 @@ GOOD = {"title": "Chef", "description": "Cook good food.", "location": "Perth, W
 def employer():
     client = app_module.app.test_client()
     with client.session_transaction() as s:
-        s["employer_id"] = 1
+        s.update(employer_id=1, _csrf="csrf-test")
+    client.environ_base["HTTP_X_CSRF_TOKEN"] = "csrf-test"
     return client
 
 
@@ -35,7 +36,7 @@ def test_responsibilities_and_requirements_are_required(employer, key, value):
 
 def test_a_complete_job_is_saved(employer):
     assert issues() == []
-    assert employer.post("/api/post-job", json=GOOD).status_code == 200
+    assert employer.post("/api/post-job", json=GOOD).status_code == 201
 
 
 def test_closing_date_stays_inside_the_paid_days(employer):

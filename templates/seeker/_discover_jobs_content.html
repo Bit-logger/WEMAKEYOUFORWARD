@@ -14,9 +14,8 @@
 
     <form class="nx-discover-search-panel" id="discover-search-form" role="search">
       <label class="nx-discover-field nx-field-keyword">
-        <i data-lucide="search"></i><span class="nx-discover-field-copy"><small>Job title, skills or
-            keywords</small><input id="filter-keyword" type="search" placeholder="e.g. Software Engineer, Data Analyst"
-            aria-label="Job title, skills or keywords"></span>
+        <i data-lucide="search"></i><span class="nx-discover-field-copy"><small>Job title</small><input id="filter-keyword" type="search" placeholder="e.g. Java Developer, Data Analyst"
+            aria-label="Job title"></span>
       </label>
       <label class="nx-discover-field nx-field-location">
         <i data-lucide="map-pin"></i><span class="nx-discover-field-copy"><small>Location</small><input
@@ -60,8 +59,8 @@
     </div>
 
     <div class="nx-discover-popular-row"><strong>Popular:</strong>
-      {% for query in ['Python', 'Data Analyst', 'Software Engineer', 'Web Developer', 'Machine Learning', 'Cloud',
-      'Cyber Security'] %}<button type="button" class="nx-discover-popular-chip" data-popular-query="{{ query }}">{{
+      {% for query in ['Python Developer', 'Java Developer', 'Software Engineer', 'Data Analyst', 'Project Manager',
+      'Designer', 'Nurse'] %}<button type="button" class="nx-discover-popular-chip" data-popular-query="{{ query }}">{{
         query }}</button>{% endfor %}
     </div>
 

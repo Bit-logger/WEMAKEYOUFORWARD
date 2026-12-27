@@ -6,7 +6,7 @@
   <a href="{{ url_for('jobs') }}" class="inline-flex items-center gap-1.5 text-sm text-cream/60 hover:text-mint mb-5 transition-colors"><i data-lucide="arrow-left" class="w-4 h-4"></i>Back to search</a>
 
   <div class="grid lg:grid-cols-[1fr_340px] gap-8">
-    <div>
+    <div class="min-w-0">
       {% if job.status != 'Approved' %}
       <p class="card p-4 mb-6 text-sm font-medium text-navy" role="status">
         {% if job.status == 'Expired' %}This job has closed and no longer accepts applications.{% else %}Only you can see this page. The job is not live yet (status: {{ job.status }}).{% endif %}
@@ -34,7 +34,7 @@
         </div>
         <div class="flex items-center justify-between mt-6 pt-6 border-t border-grey-line flex-wrap gap-4">
           <p class="font-display text-xl font-bold text-navy">{{ salary_label(job) }} <span class="text-sm font-normal text-ink/40">/ year</span></p>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <button data-save-btn="{{ job.id }}" class="btn btn-outline {{ 'is-saved' if is_saved else '' }}">
               <i data-lucide="bookmark" class="w-4 h-4" {{ "fill='currentColor'" if is_saved else '' }}></i><span data-save-label>{{ 'Saved' if is_saved else 'Save Job' }}</span>
             </button>
@@ -147,7 +147,7 @@
   <div id="apply-modal-body">
     <div class="p-6 border-b border-grey-line flex items-center justify-between">
       <h3 class="font-display font-semibold text-lg text-navy">Apply for {{ job.title }}</h3>
-      <button onclick="closeModal('apply-modal')" class="btn btn-ghost btn-sm !px-2"><i data-lucide="x" class="w-5 h-5"></i></button>
+      <button aria-label="Close" onclick="closeModal('apply-modal')" class="btn btn-ghost btn-sm !px-2"><i data-lucide="x" class="w-5 h-5"></i></button>
     </div>
     <div class="p-6 space-y-4">
       <div class="flex items-center gap-3 p-3 bg-cream-dim rounded-xl">

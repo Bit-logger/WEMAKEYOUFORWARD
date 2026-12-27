@@ -7,6 +7,7 @@ from functools import wraps
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
 import auth_common
+import job_store
 from db import get_db
 from employer_auth import current_employer
 from seeker_auth import current_seeker
@@ -40,6 +41,7 @@ def signed_in(view):
 @signed_in
 def settings(role, me):
     return render_template("account/settings.html", role=role, me=me,
+                           jobs=job_store.jobs_for_employer(me) if role == "employer" else [],
                            email_on=me.get("email_notifications") is not False)
 
 

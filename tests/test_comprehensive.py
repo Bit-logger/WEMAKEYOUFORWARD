@@ -142,6 +142,8 @@ class NexoraComprehensiveTestSuite(unittest.TestCase):
         c_seeker = app.app.test_client()
         with c_seeker.session_transaction() as sess:
             sess['seeker_id'] = 1
+            sess['_csrf'] = 'tok'
+        c_seeker.environ_base["HTTP_X_CSRF_TOKEN"] = "tok"
 
         seeker_pages = [
             '/dashboard/seeker', '/seeker/profile', '/seeker/resume',
@@ -184,6 +186,8 @@ class NexoraComprehensiveTestSuite(unittest.TestCase):
         c_emp = app.app.test_client()
         with c_emp.session_transaction() as sess:
             sess['employer_id'] = 1
+            sess['_csrf'] = 'tok'
+        c_emp.environ_base["HTTP_X_CSRF_TOKEN"] = "tok"
 
         employer_pages = ['/dashboard/employer', '/post-job', '/checkout', '/applicants', '/employer/setup']
         for url in employer_pages:
@@ -206,7 +210,7 @@ class NexoraComprehensiveTestSuite(unittest.TestCase):
             "responsibilities": "Run the platform", "requirements": "5 years of experience"
         }
         res_pjob = c_emp.post('/api/post-job', json=job_payload)
-        self.assertEqual(res_pjob.status_code, 200)
+        self.assertEqual(res_pjob.status_code, 201)
         new_jid = res_pjob.json.get("job_id")
         self.assertIsNotNone(new_jid)
 

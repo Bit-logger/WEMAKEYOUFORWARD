@@ -184,6 +184,8 @@
                     </td>
                     <td class="text-ink/60">{{ e.created_at[:10] if e.created_at else '' }}</td>
                     <td class="text-right">
+                      <button type="button" class="btn btn-soft btn-sm" data-employer-history="{{ e.id }}" aria-expanded="false">History</button>
+                      <button type="button" class="btn btn-soft btn-sm" data-employer-message="{{ e.id }}" data-email="{{ e.email }}">Message</button>
                       <button type="button" class="btn btn-ghost btn-sm text-rose hover:bg-rose/10 !p-1.5" data-delete-user="{{ e.id }}" data-user-type="employer" data-email="{{ e.email }}" title="Delete employer account">
                         <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                       </button>
@@ -236,6 +238,27 @@
           {% endif %}
         </div>
       </div>
+
+      {% if can('audit.view') %}
+      <div class="card p-6 mb-8" id="deletion-history">
+        <h2 class="font-display font-semibold text-lg text-navy">Deletion history</h2>
+        <p class="text-xs text-ink/50 mt-0.5 mb-4">The last {{ deletions|length }} deletions: what was deleted, when and by whom.</p>
+        {% if deletions %}
+        <div class="border border-grey-line rounded-xl overflow-x-auto max-h-96 overflow-y-auto">
+          <table class="nx-table w-full text-xs">
+            <thead><tr><th>When (UTC)</th><th>What</th><th>Details</th><th>Deleted by</th></tr></thead>
+            <tbody>
+              {% for d in deletions %}
+              <tr><td class="whitespace-nowrap text-ink/60">{{ d.created_at[:16]|replace('T', ' ') }}</td>
+                <td class="text-navy">{{ d.entity|capitalize }} #{{ d.entity_id }}</td><td class="break-words">{{ d.detail or '–' }}</td>
+                <td>{{ d.actor_role|capitalize }}{% if d.actor_id %} #{{ d.actor_id }}{% endif %}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}<p class="text-xs text-ink/40">Nothing has been deleted yet.</p>{% endif %}
+      </div>
+      {% endif %}
 
       <!-- Revenue (real job-posting revenue; only for admins allowed to see payments) -->
       {% if can('payments.view') %}

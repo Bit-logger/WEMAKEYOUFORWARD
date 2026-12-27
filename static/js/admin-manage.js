@@ -1,5 +1,5 @@
 // Admin management pages (payments, plans, jobs, applications, prices, website texts).
-// admin.js adds the CSRF token to every /api/admin/ call and runs the passkey check when the server asks for it.
+// base.html adds the CSRF token to every /api/ call; admin.js runs the passkey check when the server asks for it.
 (function () {
   const DONE = 'jf-admin-done';
 

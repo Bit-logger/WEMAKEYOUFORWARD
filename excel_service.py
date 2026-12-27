@@ -43,7 +43,7 @@ BULK_FIELDS = [
     ("Work Mode", "mode", True, "Hybrid", "One of: " + ", ".join(data.WORK_MODES)),
     ("Salary Min", "salary_min", True, "120000", "Yearly amount, numbers only (AUD unless stated in the ad)."),
     ("Salary Max", "salary_max", True, "150000", "Yearly amount, numbers only."),
-    ("Experience Level", "experience", False, "3-5 years", "One of: " + ", ".join(data.EXPERIENCE_LEVELS)),
+    ("Experience Level", "experience", True, "3-5 years", "One of: " + ", ".join(data.EXPERIENCE_LEVELS)),
     ("Closing Date", "closing_date", False, (date.today() + timedelta(days=30)).isoformat(),
      "YYYY-MM-DD or DD/MM/YYYY. Not later than the paid days (30). Empty: the job stays online for all paid days."),
     ("Key Skills", "skills", False, "Python, Flask, PostgreSQL", "Comma separated, up to 8."),
@@ -220,7 +220,7 @@ def normalize_job(item):
     job_type = _pick(item.get("type"), data.JOB_TYPES, TYPE_SYNONYMS)
     mode = _pick(item.get("mode"), data.WORK_MODES, MODE_SYNONYMS)
     raw_exp = item.get("experience")
-    experience = _pick(raw_exp, data.EXPERIENCE_LEVELS, EXPERIENCE_SYNONYMS) if _clean_str(raw_exp) else "3-5 years"
+    experience = _pick(raw_exp, data.EXPERIENCE_LEVELS, EXPERIENCE_SYNONYMS)
     s_min, s_max = _money(item.get("salary_min")), _money(item.get("salary_max"))
     closing, closing_err = _closing(item.get("closing_date"))
 
@@ -228,13 +228,11 @@ def normalize_job(item):
         if not value:
             issues.append(f"{LABELS[key]} is required.")
     for key, value, options in (("industry", industry, data.INDUSTRIES), ("type", job_type, data.JOB_TYPES),
-                                ("mode", mode, data.WORK_MODES)):
+                                ("mode", mode, data.WORK_MODES), ("experience", experience, data.EXPERIENCE_LEVELS)):
         if not value:
             given = _clean_str(item.get(key), 40)
             issues.append(f"{LABELS[key]} is required." if not given else
                           f"{LABELS[key]} '{given}' is not valid. Use one of: {', '.join(options)}.")
-    if experience is None:
-        issues.append("Experience Level is not valid. Use one of: " + ", ".join(data.EXPERIENCE_LEVELS) + ".")
     if s_min is None:
         issues.append("Salary Min is required (numbers only).")
     if s_max is None:

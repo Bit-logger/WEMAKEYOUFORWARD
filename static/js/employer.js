@@ -28,6 +28,53 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
   const backBtn = document.getElementById('wizard-back');
   const nextBtn = document.getElementById('wizard-next');
   const submitBtn = document.getElementById('wizard-submit');
+  const draftBtn = document.getElementById('wizard-draft');
+
+  // Editing a draft: fill the form. (The location picker fills itself.)
+  // A new job is kept in this browser while it is typed, and in the cart as soon as the details are complete.
+  const unsaved = `jobflex-new-job:${form.dataset.account}`;
+  let draft = JSON.parse(form.dataset.draft || '{}');
+  if (!draft.id) {
+    try { draft = JSON.parse(localStorage.getItem(unsaved)) || {}; } catch (e) { draft = {}; }
+    if (draft.location) form.querySelector('[data-name=location]').dataset.value = draft.location;
+    form.addEventListener('input', keep);
+    form.addEventListener('change', keep);
+  }
+  function keep() {
+    if (jobId) return;
+    try { localStorage.setItem(unsaved, JSON.stringify(Object.fromEntries(new FormData(form).entries()))); } catch (e) { /* storage is off */ }
+  }
+  let jobId = draft.id || null;                 // once saved, every later save changes this same draft
+  Object.entries(draft).forEach(([name, value]) => {
+    const field = form.elements[name];
+    if (!field || ['location', 'questions', 'package'].includes(name) || value === null) return;
+    field.value = Array.isArray(value) ? value.join(name === 'skills' ? ', ' : '\n') : value;
+  });
+
+  // Questions of a job kept in this browser. (Those of a saved draft are already on the page.)
+  if (!jobId && draft.questions) {
+    const list = form.querySelector('[data-question-list]');
+    JSON.parse(draft.questions).forEach((q) => {
+      form.querySelector('[data-question-add]').click();
+      list.lastElementChild.querySelectorAll('[data-q]').forEach((el) => { el.value = q[el.dataset.q] || ''; });
+    });
+    list.dispatchEvent(new Event('change'));
+  }
+
+  async function saveDraft() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    const res = await fetch(jobId ? `/api/employer/jobs/${jobId}` : '/api/post-job', {
+      method: jobId ? 'PUT' : 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': meta ? meta.content : '' },
+      body: JSON.stringify(Object.fromEntries(new FormData(form).entries())),
+    });
+    const saved = await res.json().catch(() => ({}));
+    if (!res.ok || !saved.ok) throw new Error(saved.error || 'Could not save the job.');
+    if (jobId) return;
+    jobId = saved.job_id;
+    localStorage.removeItem(unsaved);
+    history.replaceState(null, '', `/post-job?job=${jobId}`);       // reloading the page opens the saved job again
+  }
 
   function updateStepper() {
     document.querySelectorAll('[data-step-indicator]').forEach((el) => {
@@ -65,6 +112,7 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
     backBtn.classList.toggle('invisible', step === 1);
     nextBtn.classList.toggle('hidden', step === totalSteps);
     submitBtn.classList.toggle('hidden', step !== totalSteps);
+    draftBtn.classList.toggle('hidden', step < 3);
     if (step === 3) fillReview();
     updateStepper();
   }
@@ -130,8 +178,18 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
     return true;
   }
 
-  nextBtn.addEventListener('click', () => {
+  nextBtn.addEventListener('click', async () => {
     if (!validateStep(currentStep)) return;
+    if (currentStep === 2) {                    // everything is filled in: keep it in the cart until it is paid for
+      nextBtn.disabled = true;
+      try {
+        await saveDraft();
+        showToast('Saved in your cart.', { icon: 'shopping-cart' });
+      } catch (e) {
+        showToast(e.message, { icon: 'alert-circle' });
+        return;
+      } finally { nextBtn.disabled = false; }
+    }
     currentStep = Math.min(currentStep + 1, totalSteps);
     showStep(currentStep);
   });
@@ -140,22 +198,25 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
     showStep(currentStep);
   });
 
-  submitBtn.addEventListener('click', async () => {
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Publishing…';
-    const fd = new FormData(form);
-    const payload = Object.fromEntries(fd.entries());
+  draftBtn.addEventListener('click', async () => {
+    draftBtn.disabled = submitBtn.disabled = true;
     try {
-      const meta = document.querySelector('meta[name="csrf-token"]');
-      const res = await fetch('/api/post-job', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': meta ? meta.content : '' }, body: JSON.stringify(payload),
-      });
-      const created = await res.json();
-      if (!res.ok || !created.ok) throw new Error(created.error || 'Could not save the job.');
-      if (await window.jobflexPayAndPublish(selectedPackage(), created.job_id) === 'redirect') return;   // off to Stripe
+      await saveDraft();
+      window.location.assign('/cart');
     } catch (e) {
-      submitBtn.disabled = false;
+      draftBtn.disabled = submitBtn.disabled = false;
+      showToast(e.message, { icon: 'alert-circle' });
+    }
+  });
+
+  submitBtn.addEventListener('click', async () => {
+    submitBtn.disabled = draftBtn.disabled = true;
+    submitBtn.textContent = 'Publishing…';
+    try {
+      await saveDraft();
+      if (await window.jobflexPayAndPublish(selectedPackage(), jobId) === 'redirect') return;   // off to Stripe
+    } catch (e) {
+      submitBtn.disabled = draftBtn.disabled = false;
       submitBtn.textContent = submitLabel();
       if (typeof showToast === 'function') showToast(e.message || 'Something went wrong.', { icon: 'alert-circle' }); else alert(e.message);
       return;

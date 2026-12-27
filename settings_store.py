@@ -65,6 +65,16 @@ def set(key, value):
                       "so the setting survives restarts.")
 
 
+def claim(key):
+    """True for the first caller only, on all servers together. Used to do something exactly once."""
+    try:
+        get_db().table("app_settings").insert({"key": key, "value": "1"}).execute()
+        return True
+    except Exception as exc:                # already claimed, or the table is missing
+        log.debug("claim %s refused (%s)", key, type(exc).__name__)
+        return False
+
+
 def forget(key):
     """Read this setting from the database again next time."""
     with _lock:

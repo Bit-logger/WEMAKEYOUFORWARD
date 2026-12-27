@@ -32,7 +32,7 @@ SCHEMA = {
                             no_experience=False, skills=[], interests=[], pref_job_type="", pref_work_mode="",
                             pref_location="", work_rights="", linkedin="", portfolio="", updated_at=NOW,
                             visible_to_employers=True),
-    "seeker_resumes": dict(seeker_id=None, template="modern", summary="", updated_at=NOW),
+    "seeker_resumes": dict(seeker_id=None, template="modern", summary="", target_role="", updated_at=NOW),
     "applications": dict(seeker_id=None, job_id=None, status="Applied", cover_note="", applied_at=NOW,
                          updated_at=NOW, stage="New", interview_at=None, interview_details=None, feedback=None, answers=None),
     "saved_jobs": dict(seeker_id=None, job_id=None, saved_at=NOW),
@@ -67,6 +67,13 @@ SCHEMA = {
     # migration_009
     "company_reviews": dict(seeker_id=None, company_key=None, company=None, rating=None, title=None, body=None,
                             status="Waiting", created_at=NOW, updated_at=NOW),
+    # migration_010
+    "seeker_basic": dict(seeker_id=None, headline="", phone="", location="", no_experience=False, updated_at=NOW),
+    "seeker_education": dict(seeker_id=None, position=None, qualification="", institution="", year=""),
+    "seeker_experience": dict(seeker_id=None, position=None, title="", company="", started="", ended="", description=""),
+    "seeker_skills": dict(seeker_id=None, skills=[], interests=[], updated_at=NOW),
+    "seeker_preferences": dict(seeker_id=None, pref_job_type="", pref_work_mode="", pref_location="", work_rights="",
+                               linkedin="", portfolio="", visible_to_employers=False, updated_at=NOW),
 }
 MIGRATION_008_ADMIN_COLUMNS = {("payments", c) for c in ("payment_intent", "confirmed_by", "description", "quantity",
                                                          "refunded_amount", "updated_at")} | \
@@ -80,21 +87,26 @@ ALLOWED = {("payments", "kind"): {"job_package", "job_bulk", "seeker_premium"},
            ("price_plans", "audience"): {"employer", "seeker"}}
 MIGRATION_009, MIGRATION_009_COLUMNS = {"company_reviews"}, {("jobs", "questions"), ("applications", "answers")}
 MIGRATION_007 = {"seeker_cvs", "login_failures", "seeker_interview_plans"}
+MIGRATION_010 = {"seeker_basic", "seeker_education", "seeker_experience", "seeker_skills", "seeker_preferences"}
 MIGRATION_008 = {"saved_searches", "messages", "notifications"}
 MIGRATION_008_COLUMNS = {("jobs", "published_at"), ("applications", "interview_at"), ("applications", "interview_details"),
                          ("applications", "feedback"), ("seekers", "email_notifications"),
                          ("employers", "email_notifications"), ("admin_reports", "job_id"),
                          ("admin_reports", "reporter_id")}
 PRIMARY_KEY = {"companies": ("employer_id",), "seeker_profiles": ("seeker_id",), "seeker_resumes": ("seeker_id",),
-               "saved_jobs": ("seeker_id", "job_id"), "app_settings": ("key",), "price_plans": ("id",), "seeker_cvs": ("seeker_id",),
-               "seeker_interview_plans": ("seeker_id",)}
+               "saved_jobs": ("seeker_id", "job_id"), "app_settings": ("key",), "price_plans": ("id",),
+               "seeker_cvs": ("seeker_id",),
+               "seeker_interview_plans": ("seeker_id",), "seeker_basic": ("seeker_id",),
+               "seeker_education": ("seeker_id", "position"), "seeker_experience": ("seeker_id", "position"),
+               "seeker_skills": ("seeker_id",), "seeker_preferences": ("seeker_id",)}
 UNIQUE = {"employers": [("email",), ("google_sub",)], "seekers": [("email",), ("google_sub",)],
           "applications": [("seeker_id", "job_id")], "payments": [("stripe_session_id",)],
           "admin_reports": [("job_id", "reporter_id")], "company_reviews": [("seeker_id", "company_key")]}
 # parent table -> [(child table, column)] removed together with the parent row
 CASCADE = {"seekers": [(t, "seeker_id") for t in ("seeker_profiles", "seeker_resumes", "applications", "saved_jobs",
                                                   "seeker_cvs", "seeker_interview_plans", "saved_searches",
-                                                  "notifications", "company_reviews")],
+                                                  "notifications", "company_reviews", "seeker_basic", "seeker_education",
+                                                  "seeker_experience", "seeker_skills", "seeker_preferences")],
            "employers": [(t, "employer_id") for t in ("companies", "jobs", "job_orders", "notifications")],
            "jobs": [(t, "job_id") for t in ("applications", "saved_jobs")],
            "applications": [(t, "application_id") for t in ("messages", "notifications")]}

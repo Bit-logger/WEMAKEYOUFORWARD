@@ -40,6 +40,7 @@ import data
 import job_alerts
 import job_store
 import price_plans
+import validators
 from db import get_db, schema_missing
 from price_plans import PricesUnavailable, number
 
@@ -130,7 +131,8 @@ def parse_job_ids(raw, limit=None):
 
 # ----------------------------------------------------------- request guards --
 def _csrf_ok():
-    sent = request.headers.get("X-CSRF-Token") or (request.get_json(silent=True) or {}).get("csrf_token") or ""
+    body = request.get_json(silent=True)
+    sent = request.headers.get("X-CSRF-Token") or (body.get("csrf_token") if isinstance(body, dict) else "") or ""
     expected = session.get("_csrf", "")
     return bool(sent and expected and hmac.compare_digest(str(sent), expected))
 
@@ -429,6 +431,34 @@ def _terms(kind, pkg, cur, **owner):
             **{k: str(val) for k, val in owner.items()}}
 
 
+def _other_open_pages(employer, job_ids, terms):
+    """The same job must not be paid twice from two tabs. Returns (address of a payment page that is still open for
+    exactly these jobs at these terms, id of the last other page with one of these jobs, which is closed here)."""
+    url = closed = ""
+    try:
+        api = _stripe().checkout.Session
+        for cs in api.list(status="open", created={"gte": int(time.time()) - 86400}, limit=100).auto_paging_iter():
+            cs = _plain(cs)
+            md = dict(cs.get("metadata") or {})
+            theirs = set(parse_job_ids(md.get("job_ids") or md.get("job_id") or ""))
+            if md.get("employer_id") != str(employer["id"]) or not theirs & set(job_ids):
+                continue
+            same = all(md.get(key) == terms[key] for key in ("package", "unit", "days", "featured", "currency"))
+            if theirs == set(job_ids) and same and cs.get("url") and not url:
+                url = cs["url"]
+            else:
+                api.expire(cs["id"])
+                closed = cs["id"]
+    except Exception as exc:                    # paying must stay possible
+        log.warning("Open payment pages could not be checked (%s)", type(exc).__name__)
+    return url, closed
+
+
+def _payment_page(employer, job_ids, pkg, create):
+    url, closed = _other_open_pages(employer, job_ids, _terms(KIND_JOB, pkg, JOB_CURRENCY))
+    return url or create(closed).url
+
+
 def _create(customer, who, terms, count, name, description, cancel_url, salt=""):
     """One Checkout Session. The idempotency key covers every agreed term: a double click gives the same page, a new
     price (or another month for the same job) gives a new one."""
@@ -455,20 +485,21 @@ def _listing(pkg):
     return f"{days}-day job listing"
 
 
-def create_job_session(employer, job_id, pkg):
+def create_job_session(employer, job_id, pkg, closed=""):
     job = job_store.get_job(job_id) or {}
+    back = url_for("cart", cancelled=1) if job.get("status") == "Draft" else \
+        url_for("checkout", package=pkg["id"], job=job_id) + "&cancelled=1"
     return _create(employer, "employer", _terms(KIND_JOB, pkg, JOB_CURRENCY, employer_id=employer["id"], job_id=job_id),
-                   1, "JOBFLEX job post", _listing(pkg),
-                   url_for("checkout", package=pkg["id"], job=job_id) + "&cancelled=1",
-                   salt=job.get("live_until") or job.get("published_at") or "")
+                   1, "JOBFLEX job post", _listing(pkg), back,
+                   salt=f"{job.get('live_until') or job.get('published_at') or ''}-{closed}")
 
 
-def create_bulk_session(employer, job_ids, pkg):
+def create_bulk_session(employer, job_ids, pkg, closed=""):
     """One Checkout for a bulk upload: quantity = number of jobs, unit price = the per-job fee."""
     ids = ",".join(str(i) for i in job_ids)
     return _create(employer, "employer", _terms(KIND_JOB_BULK, pkg, JOB_CURRENCY, employer_id=employer["id"], job_ids=ids),
-                   len(job_ids), "JOBFLEX job post (bulk upload)", _listing(pkg) + ", per job",
-                   url_for("employer_dashboard") + "?bulk_cancelled=1")
+                   len(job_ids), "JOBFLEX job post", _listing(pkg) + ", per job",
+                   url_for("cart", cancelled=1), salt=closed)
 
 
 # ------------------------------------------------------------------ routes --
@@ -500,6 +531,8 @@ def api_job_checkout():
     if not employer:
         return jsonify({"ok": False, "error": "Please log in as an employer."}), 401
     guard_json()
+    if not validators.is_company_email(employer["email"]):
+        return jsonify({"ok": False, "error": validators.COMPANY_EMAIL_ERROR}), 403
     if free_publishing():
         return jsonify({"ok": True, "stripe": False})          # demo mode: caller falls back to /api/checkout
     if not enabled():
@@ -512,7 +545,7 @@ def api_job_checkout():
         return jsonify({"ok": False, "error": "Use the bulk checkout for several jobs."}), 400
     try:
         job_id = int(payload.get("job_id") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         job_id = 0
     job = job_store.get_job(job_id) if job_id else job_store.latest_draft(employer)
     if not job or job.get("employer_id") != employer["id"]:
@@ -521,11 +554,11 @@ def api_job_checkout():
     if refused:
         return jsonify({"ok": False, "error": refused}), 409
     try:
-        cs = create_job_session(employer, job["id"], pkg)
+        url = _payment_page(employer, [job["id"]], pkg, lambda closed: create_job_session(employer, job["id"], pkg, closed))
     except Exception as exc:
         log.error("Stripe Checkout could not be created (%s)", type(exc).__name__)
         return jsonify({"ok": False, "error": "Payment service is unavailable. Please try again."}), 502
-    return jsonify({"ok": True, "stripe": True, "url": cs.url})
+    return jsonify({"ok": True, "stripe": True, "url": url})
 
 
 @bp.post("/api/payments/bulk-checkout")
@@ -536,6 +569,8 @@ def api_bulk_checkout():
     if not employer:
         return jsonify({"ok": False, "error": "Please log in as an employer."}), 401
     guard_json()
+    if not validators.is_company_email(employer["email"]):
+        return jsonify({"ok": False, "error": validators.COMPANY_EMAIL_ERROR}), 403
     payload = request.get_json(silent=True) or {}
     job_ids = parse_job_ids(payload.get("job_ids"))
     if not job_ids:
@@ -558,11 +593,11 @@ def api_bulk_checkout():
         live = publish_paid_jobs(employer["id"], job_ids, pkg)
         return jsonify({"ok": True, "stripe": False, "published": live, **summary})
     try:
-        cs = create_bulk_session(employer, job_ids, pkg)
+        url = _payment_page(employer, job_ids, pkg, lambda closed: create_bulk_session(employer, job_ids, pkg, closed))
     except Exception as exc:
         log.error("Stripe bulk Checkout could not be created (%s)", type(exc).__name__)
         return jsonify({"ok": False, "error": "Payment service is unavailable. Please try again."}), 502
-    return jsonify({"ok": True, "stripe": True, "url": cs.url, **summary})
+    return jsonify({"ok": True, "stripe": True, "url": url, **summary})
 
 
 @bp.get("/payments/success")

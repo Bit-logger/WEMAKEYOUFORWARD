@@ -14,6 +14,7 @@ import admin_auth as aa
 import admin_records as rec
 import auth_common
 import data
+import inbox
 import job_store
 import payments
 import price_plans
@@ -24,7 +25,7 @@ from db import schema_missing
 
 log = logging.getLogger(__name__)
 
-RUN_SQL = "The database update is missing. Run the newest files of the supabase folder in Supabase first (migration_008, 009)."
+RUN_SQL = "The database update is missing. Run the newest files of the supabase folder in Supabase first (migration_008 to 010)."
 
 # endpoint -> (permission, fresh passkey check needed)
 API_RULES = {
@@ -216,8 +217,11 @@ def create_blueprint(admin_path):
 
     @api("/jobs/<int:job_id>")
     def api_job_update(form, job_id):
+        before = job_store.get_job(job_id)
         saved = rec.save_job(form, job_id)
         _note(job_status=str(form.get("status"))[:20])
+        if saved and before["status"] != form.get("status") and form.get("status") in inbox.JOB_NEWS:
+            inbox.job_moderated(before, form["status"])
         return saved and {"message": "Job saved.", "next": url_for("adminmanage.jobs_page")}
 
     @api("/applications")

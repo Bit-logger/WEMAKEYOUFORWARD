@@ -21,6 +21,7 @@ from flask import (Blueprint, current_app, flash, g, jsonify, redirect, render_t
 from werkzeug.security import generate_password_hash
 
 import auth_common as ac
+import db
 import seeker_store as store
 import validators as v
 from auth_common import safe_next
@@ -84,6 +85,35 @@ def _check_csrf():
 
 
 # ------------------------------------------------------------ register --
+def create_account(full_name, email, password):
+    """Returns (seeker id or None, signed in, errors by field). Without a session the email must be confirmed first."""
+    errors = {}
+    if len(full_name) < 2:
+        errors["full_name"] = "Enter your full name."
+    if err := v.validate_email(email):
+        errors["email"] = err
+    if err := v.validate_new_password(password):
+        errors["password"] = err
+    if errors:
+        return None, False, errors
+    try:
+        if store.get_seeker_by_email(email):
+            return None, False, {"email": "An account with this email already exists. Log in instead."}
+        result = db.get_auth_client().auth.sign_up({
+            "email": email, "password": password, "options": {"data": {"full_name": full_name, "role": "seeker"}}})
+        if not getattr(result, "user", None):
+            return None, False, {"form": "The account could not be created. Please try again later."}
+        seeker_id = store.create_seeker(email, full_name, password_hash=None)
+        signed_in = bool(getattr(result, "session", None))
+        if signed_in:
+            _start_session(seeker_id)
+        return seeker_id, signed_in, {}
+    except Exception:
+        current_app.logger.exception("Supabase seeker registration failed")
+        return None, False, {"form": "Registration could not be completed. You may already have an account: try "
+                                     "logging in, or try again later."}
+
+
 @bp.route("/register", methods=["GET", "POST"])
 def register():
     if current_seeker():
@@ -92,36 +122,13 @@ def register():
     if request.method == "POST":
         full_name = v.clean_text(request.form.get("full_name"), 80)
         email = v.normalise_email(request.form.get("email"))
-        password = request.form.get("password", "")
-        if len(full_name) < 2:
-            errors["full_name"] = "Enter your full name."
-        if err := v.validate_email(email):
-            errors["email"] = err
-        if err := v.validate_new_password(password):
-            errors["password"] = err
+        _id, signed_in, errors = create_account(full_name, email, request.form.get("password", ""))
+        if signed_in:
+            flash(f"Welcome to JOBFLEX, {full_name.split()[0]}! Complete your profile to unlock job matches.", "success")
+            return redirect(url_for("seeker_dashboard"))
         if not errors:
-            try:
-                if store.get_seeker_by_email(email):
-                    errors["email"] = "An account with this email already exists. Log in instead."
-                else:
-                    auth = __import__("db").get_auth_client()
-                    result = auth.auth.sign_up({"email": email, "password": password,
-                                                "options": {"data": {"full_name": full_name, "role": "seeker"}}})
-                    user = getattr(result, "user", None)
-                    if not user:
-                        errors["form"] = "Supabase did not create the account. Check your Auth settings and try again."
-                    else:
-                        seeker_id = store.create_seeker(email, full_name, password_hash=None)
-                        # Supabase email-confirmation may mean no session is returned yet.
-                        if getattr(result, "session", None):
-                            _start_session(seeker_id)
-                            flash(f"Welcome to JOBFLEX, {full_name.split()[0]}! Complete your profile to unlock job matches.", "success")
-                            return redirect(url_for("seeker_dashboard"))
-                        flash("Registration successful. Check your email to confirm your account, then log in.", "success")
-                        return redirect(url_for("seeker.login"))
-            except Exception:
-                current_app.logger.exception("Supabase seeker registration failed")
-                errors["form"] = "Registration could not be completed. Check your Supabase configuration and whether this email already has an Auth account."
+            flash("Registration successful. Check your email to confirm your account, then log in.", "success")
+            return redirect(url_for("seeker.login"))
     return render_template("auth/register.html", cfg=CFG, errors=errors, email=email, full_name=full_name,
                            google_enabled=ac.google_configured())
 
@@ -142,6 +149,36 @@ def skip():
 
 
 # --------------------------------------------------------------- login --
+def sign_in(email, password):
+    """Check the password and start the session. Returns (seeker or None, errors by field)."""
+    errors = {}
+    if err := v.validate_email(email):
+        errors["email"] = err
+    if not password:
+        errors["password"] = "Enter your password."
+    if errors:
+        return None, errors
+    key = ac.lock_key("seeker", email)
+    if ac.is_locked(key):
+        return None, {"form": ac.LOCKED}
+    try:
+        result = db.get_auth_client().auth.sign_in_with_password({"email": email, "password": password})
+        if not getattr(result, "user", None):
+            return None, {"form": "Incorrect email or password."}
+        row = store.get_seeker_by_email(email)
+        if not row:
+            return None, {"form": "This is not a job seeker account. Register as a job seeker first."}
+        ac.clear_failures(key)
+        _start_session(row["id"])
+        return row, {}
+    except Exception as exc:
+        ac.record_failure(key)
+        if getattr(exc, "code", None) == "email_not_confirmed":       # only said after a correct password
+            ac.resend_confirmation(email, ac.external_url("seeker.login"))
+            return None, {"form": ac.CONFIRM_FIRST}
+        return None, {"form": "Incorrect email or password."}
+
+
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     if current_seeker():
@@ -150,32 +187,9 @@ def login():
     errors, email = {}, ""
     if request.method == "POST":
         email = v.normalise_email(request.form.get("email"))
-        password = request.form.get("password", "")
-        if err := v.validate_email(email):
-            errors["email"] = err
-        if not password:
-            errors["password"] = "Enter your password."
-        if not errors:
-            key = ac.lock_key("seeker", email)
-            if ac.is_locked(key):
-                errors["form"] = "Too many failed attempts. Try again in 15 minutes or reset your password."
-            else:
-                try:
-                    auth = __import__("db").get_auth_client()
-                    result = auth.auth.sign_in_with_password({"email": email, "password": password})
-                    row = store.get_seeker_by_email(email)
-                    auth_user = getattr(result, "user", None)
-                    if auth_user and row:
-                        ac.clear_failures(key)
-                        _start_session(row["id"])
-                        return redirect(next_url or url_for("seeker_dashboard"))
-                    if auth_user and not row:
-                        errors["form"] = "This Supabase account is not registered as a JOBFLEX job seeker. Please register as a job seeker first."
-                    else:
-                        errors["form"] = "Incorrect email or password."
-                except Exception:
-                    ac.record_failure(key)
-                    errors["form"] = "Incorrect email or password, or email confirmation is still pending. Check your credentials and Supabase Auth settings."
+        row, errors = sign_in(email, request.form.get("password", ""))
+        if row:
+            return redirect(next_url or url_for("seeker_dashboard"))
     return render_template("auth/login.html", cfg=CFG, errors=errors, email=email, next_url=next_url,
                            google_enabled=ac.google_configured())
 
@@ -187,7 +201,7 @@ def skip_login():
         sid = seed_demo(secrets.token_urlsafe(12) + "7")
     except Exception as exc:  # Supabase not configured / tables missing
         current_app.logger.warning("Seeker skip-login failed: %s", exc)
-        flash("Skip is unavailable right now. Check your Supabase configuration.", "error")
+        flash("Skip is unavailable right now.", "error")
         return redirect(url_for("seeker.login"))
     _start_session(sid)
     return redirect(url_for("seeker_dashboard"))
@@ -247,7 +261,7 @@ def reset_password():
 @bp.get("/google")
 def google_start():
     if not ac.google_configured():
-        flash("Google sign-in is not configured yet. Check the Supabase URL and public Auth key.", "error")
+        flash("Google sign-in is not available right now. Use your email and password.", "error")
         return redirect(url_for("seeker.login"))
     try:
         target = ac.supabase_google_authorize_url(
@@ -256,7 +270,7 @@ def google_start():
         return redirect(target)
     except Exception:
         current_app.logger.exception("Could not start Supabase Google OAuth for seeker")
-        flash("Google sign-in could not start. Check your Supabase configuration and redirect URLs.", "error")
+        flash("Google sign-in is not available right now. Use your email and password.", "error")
         return redirect(url_for("seeker.login"))
 
 
@@ -273,12 +287,12 @@ def google_callback():
         return fail("Google sign-in session expired. Please try again.")
     code = request.args.get("code", "")
     if not code:
-        return fail("Supabase did not return an authorization code. Please try again.")
+        return fail("Google sign-in failed. Please try again.")
     try:
         user = ac.supabase_exchange_oauth_code(code)
     except Exception:
         current_app.logger.exception("Supabase Google OAuth callback failed for seeker")
-        return fail("Google sign-in failed. Check the Supabase provider and redirect URL settings, then try again.")
+        return fail("Google sign-in failed. Please try again.")
 
     email = v.normalise_email(user.get("email"))
     user_metadata = user.get("user_metadata") or {}

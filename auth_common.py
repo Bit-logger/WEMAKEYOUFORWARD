@@ -67,7 +67,9 @@ def demo_enabled():
 
 # --------------------------------------------------------- login throttling --
 # Counted in the database so every server instance sees the same total (see login_throttle.py).
+log = logging.getLogger(__name__)
 MAX_FAILED_LOGINS = login_throttle.MAX_FAILED
+LOCKED = "Too many failed attempts. Try again in 15 minutes or reset your password."
 LOCKOUT_SECONDS = login_throttle.LOCKOUT_SECONDS
 # Used to spend the same time hashing when an email doesn't exist (prevents timing leaks).
 DUMMY_HASH = generate_password_hash("jobflex-dummy-password")
@@ -152,6 +154,18 @@ def request_password_reset(email, endpoint):
     except Exception as exc:
         current_app.logger.error("Supabase password reset request failed (%s %s)", type(exc).__name__,
                                  getattr(exc, "code", ""))
+
+
+CONFIRM_FIRST = "Confirm your email address first. We have sent you a new link: open it, then log in here."
+
+
+def resend_confirmation(email, link):
+    """Send the confirmation email again. Supabase limits how often; a refusal must not break the login page."""
+    import db
+    try:
+        db.get_auth_client().auth.resend({"type": "signup", "email": email, "options": {"email_redirect_to": link}})
+    except Exception as exc:
+        log.info("Confirmation email not sent again (%s)", type(exc).__name__)
 
 
 def complete_password_reset(password, access_token="", token_hash=""):

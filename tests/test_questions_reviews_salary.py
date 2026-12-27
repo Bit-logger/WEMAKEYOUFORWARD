@@ -20,7 +20,8 @@ REVIEW = {"rating": "4", "title": "Fair process", "body": "They answered quickly
 def client(**who):
     c = app_module.app.test_client()
     with c.session_transaction() as s:
-        s.update(who)
+        s.update(who, _csrf="csrf-test")
+    c.environ_base["HTTP_X_CSRF_TOKEN"] = "csrf-test"
     return c
 
 
@@ -66,7 +67,7 @@ def test_answers_are_needed_encrypted_and_shown_to_the_employer(employer, ada, f
         r = ada.post(url, json={"answers": answers})
         assert r.status_code == 400 and "next" not in r.get_json()
     assert not fake_db.rows["applications"] or all(a["job_id"] != jid for a in fake_db.rows["applications"])
-    assert ada.post(url, json={"answers": ["No", "<b>Monday</b>"]}).status_code == 200
+    assert ada.post(url, json={"answers": ["No", "<b>Monday</b>"]}).status_code == 201
     assert ada.post(url, json={}).get_json()["already_applied"] is True
     row = next(a for a in fake_db.rows["applications"] if a["job_id"] == jid)
     assert encryption.is_encrypted(row["answers"]) and "Monday" not in row["answers"]
@@ -102,12 +103,29 @@ def test_everything_works_before_the_database_file_is_run(employer, ada, admin, 
     jid = employer.post("/api/post-job", json={**GOOD, "questions": ASKED}).get_json()["job_id"]
     job_store.go_live(job_store.get_job(jid), 30)
     company = reviews.company_key(job_store.get_job(jid)["company"])
-    assert ada.post(f"/api/jobs/{jid}/apply").status_code == 200
+    assert ada.post(f"/api/jobs/{jid}/apply").status_code == 201
     for path in (f"/jobs/{jid}", "/companies", "/salary-guide"):
         text(ada, path)
     assert 'id="reviews"' not in text(ada, f"/companies/{company}")
     assert ada.post(f"/api/companies/{company}/review", json=REVIEW).status_code == 503
     assert "migration" in admin.page("/reviews", 503)
+
+
+def test_editing_a_draft_keeps_changes_and_removes_its_questions(employer, fake_db):
+    jid = employer.post("/api/post-job", json={**GOOD, "questions": ASKED}).get_json()["job_id"]
+    stored = lambda: next(r for r in fake_db.rows["jobs"] if r["id"] == jid)["questions"]  # noqa: E731
+    page = text(employer, f"/post-job?job={jid}")
+    assert "Do you have a licence?" in page and "When can you start?" in page
+    url = f"/api/employer/jobs/{jid}"
+    assert employer.put(url, json=GOOD).status_code == 200 and stored() == ASKED          # not sent: kept
+    assert employer.put(url, json={**GOOD, "questions": "{"}).status_code == 400 and stored() == ASKED
+    assert employer.put(url, json={**GOOD, "questions": ASKED[:1]}).status_code == 200 and stored() == ASKED[:1]
+    assert employer.put(url, json={**GOOD, "questions": "[]"}).status_code == 200 and stored() == []
+
+
+def test_the_api_shows_the_questions_without_the_hoped_answer(employer, ada):
+    jid = job(status="Approved", questions=ASKED)
+    assert ada.get(f"/api/jobs/{jid}").get_json()["job"]["questions"] == [{"text": q["text"], "kind": q["kind"]} for q in ASKED]
 
 
 # ----------------------------------------------------------- reviews --

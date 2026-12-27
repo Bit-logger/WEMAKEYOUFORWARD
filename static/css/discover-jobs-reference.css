@@ -325,6 +325,7 @@
 .nx-discover-results { min-width: 0; }
 .nx-discover-results-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px;

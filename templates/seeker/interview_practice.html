@@ -60,11 +60,11 @@
     <form id="interview-setup-form" class="mt-6 space-y-4">
       <div class="grid md:grid-cols-3 gap-4">
         <div class="md:col-span-2">
-          <label class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Target Job Role *</label>
+          <label for="job-role" class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Target Job Role *</label>
           <input type="text" id="job-role" name="job_role" required class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-cream/35 outline-none focus:border-cyan-400 transition-all" placeholder="e.g. Nurse, Data Engineer, Store Manager" value="{{ plan.job_role if plan else profile.headline }}">
         </div>
         <div>
-          <label class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Target Preparation Days</label>
+          <label for="target-days" class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Target Preparation Days</label>
           <select id="target-days" name="target_days" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-cyan-400">
             {% for d in [3, 5, 7, 10, 14, 21, 30] %}
             <option value="{{ d }}" {% if (plan.total_days if plan else 7) == d %}selected{% endif %}>{{ d }} Days {% if d == 3 %}(Crash Prep){% elif d == 7 %}(Recommended 1-Week){% elif d == 14 %}(2-Week Deep Dive){% endif %}</option>
@@ -75,11 +75,11 @@
 
       <div class="grid md:grid-cols-2 gap-4">
         <div>
-          <label class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Job Description & Responsibilities</label>
+          <label for="job-description" class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Job Description & Responsibilities</label>
           <textarea id="job-description" name="job_description" rows="3" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl p-3 text-xs text-white placeholder:text-cream/35 outline-none focus:border-cyan-400" placeholder="Paste the duties from the job ad..."></textarea>
         </div>
         <div>
-          <label class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Company Requirements</label>
+          <label for="company-requirements" class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Company Requirements</label>
           <textarea id="company-requirements" name="company_requirements" rows="3" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl p-3 text-xs text-white placeholder:text-cream/35 outline-none focus:border-cyan-400" placeholder="Paste the skills and experience the company asks for..."></textarea>
         </div>
       </div>

@@ -77,6 +77,7 @@
         ${c.answers.map((x) => text(esc(x.q), x.a + (x.want && x.want !== x.a ? ` (you hoped for: ${x.want})` : ''))).join('')}
         ${text('Cover note', c.cover_note)}${text('Your feedback', c.feedback)}
         ${c.has_cv ? `<a class="btn btn-outline btn-sm" href="/employer/applicants/${c.id}/cv"><i data-lucide="download" class="w-4 h-4"></i>Download CV</a>` : '<p class="text-xs text-ink/50">This candidate has not uploaded a CV file.</p>'}
+        <p class="pt-3 border-t border-grey-line text-right"><button type="button" class="auth-link text-xs text-rose" data-delete-application="${c.id}">Delete this application</button></p>
       </div>`;
     openModal('profile-modal');
     if (window.lucide) lucide.createIcons();

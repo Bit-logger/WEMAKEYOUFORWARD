@@ -46,7 +46,6 @@
             {% endif %}
             <button type="button" class="btn btn-outline btn-sm !py-1.5" data-view-profile="{{ c.id }}">View profile</button>
             <a class="btn btn-ghost btn-sm !py-1.5" href="{{ url_for('inbox.conversation', role='employer', application_id=c.id) }}">Message</a>
-            <button type="button" class="btn btn-ghost btn-sm !py-1.5 text-rose" data-delete-application="{{ c.id }}" aria-label="Delete the application of {{ c.name }}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
           </div>
           <label class="block text-xs text-ink/50 mt-3">Move to
             <select data-move-select data-id="{{ c.id }}" class="text-xs border border-grey-line rounded-xl px-2 py-1.5">

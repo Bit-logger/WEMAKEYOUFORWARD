@@ -85,7 +85,7 @@
       if (opts.minChars && q.length < opts.minChars) { close(); return; }
       fetcher(q).then(function (list) { if (my === seq) paint(list || [], q); });
     }
-    input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(run, 110); });
+    input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(run, 300); });
     input.addEventListener('focus', function () { if (!opts.minChars || input.value.trim().length >= opts.minChars) run(); });
     input.addEventListener('blur', function () { setTimeout(close, 120); });
     input.addEventListener('keydown', function (ev) {

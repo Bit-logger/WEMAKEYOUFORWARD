@@ -425,7 +425,7 @@ class FutureAdministratorTests(AdminAuthBase):
             self.assertEqual(new.post("/api/admin/users/seeker/1/delete", headers=h).status_code, 403)
             deleted.assert_not_called()
         self.assertEqual(new.post("/api/admin/settings/location-scope", json={"scope": "WORLD"}, headers=h).status_code, 403)
-        with mock.patch("data.get_job", return_value={"id": 5, "status": "Review"}), mock.patch("job_store.update_job"):
+        with mock.patch("data.get_job", return_value={"id": 5, "status": "Review", "title": "Nurse", "employer_id": None}), mock.patch("job_store.update_job"):
             self.assertEqual(new.post("/api/admin/jobs/5/moderate", json={"action": "approve"}, headers=h).status_code, 200)
         # Managing admins can never be handed to a guest, not even by a main admin.
         for path in ("/api/admins/invite", f"/api/admins/{admin_auth.get_admin_by_email('ops@jobflex.test')['id']}/access"):

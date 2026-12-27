@@ -110,6 +110,10 @@ def decrypt_json(value, default=None):
 SENSITIVE = {
     "seekers": {"pk": "id", "text": ["full_name"], "json": []},
     "seeker_profiles": {"pk": "seeker_id", "text": ["phone", "linkedin", "portfolio"], "json": ["education", "experience"]},
+    "seeker_basic": {"pk": "seeker_id", "text": ["phone"], "json": []},
+    "seeker_education": {"pk": "seeker_id", "text": ["qualification", "institution", "year"], "json": []},
+    "seeker_experience": {"pk": "seeker_id", "text": ["title", "company", "started", "ended", "description"], "json": []},
+    "seeker_preferences": {"pk": "seeker_id", "text": ["linkedin", "portfolio"], "json": []},
     "seeker_resumes": {"pk": "seeker_id", "text": ["summary"], "json": []},
     "applications": {"pk": "id", "text": ["cover_note", "interview_details", "feedback"], "json": ["answers"]},
     "messages": {"pk": "id", "text": ["body"], "json": []},

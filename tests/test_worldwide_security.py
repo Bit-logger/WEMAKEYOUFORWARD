@@ -118,7 +118,8 @@ class AccessControlTests(unittest.TestCase):
 
     def test_admin_cannot_be_self_assigned(self):
         c = self.app.test_client()
-        self.assertEqual(c.post("/api/demo-role", json={"role": "admin"}).status_code, 403)
+        token = {"X-CSRF-Token": c.get("/api/session").get_json()["csrf_token"]}
+        self.assertEqual(c.post("/api/demo-role", json={"role": "admin"}, headers=token).get_json()["error"], "Not available.")
         self.assertEqual(c.get("/admin").status_code, 404)          # no public admin URL
         self.assertEqual(c.get("/admin/login").status_code, 404)
 
