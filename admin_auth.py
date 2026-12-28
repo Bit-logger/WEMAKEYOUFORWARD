@@ -278,7 +278,7 @@ def _email_key(email):
 
 
 def normalise_email(email):
-    email = (email or "").strip().lower()[:254]
+    email = email.strip().lower()[:254] if isinstance(email, str) else ""
     if "@" not in email or email.startswith("@") or email.endswith("@") or " " in email:
         raise AdminError("Enter a valid email address.")
     return email

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
 import auth_common
+import au_time
 import data
 import encryption
 import job_store
@@ -218,10 +219,23 @@ def new_application(job):
            f"/applicants?job={job['id']}", once=True)
 
 
+def application_withdrawn(job):
+    notify("employer", job.get("employer_id"), "application", f"An applicant withdrew: {job['title']}",
+           f"Someone withdrew their application for your {job['title']} job. It is no longer on your applicants board.",
+           f"/applicants?job={job['id']}#withdrawn", once=True)       # its own link: "new applicant" must not hide it
+
+
+def application_removed(application, job):
+    notify("seeker", application["seeker_id"], "job", f"Application removed: {job['title']}",
+           f"Your application for the {job['title']} job at {job['company']} was removed. It is no longer in your list of "
+           "applications.", "/seeker/applications")
+
+
 # --------------------------------------------- what happened to an employer's job --
 JOB_NEWS = {
     "Approved": ("Your job is online", "JOBFLEX approved your {title} job. Job seekers can see it now."),
-    "Rejected": ("Your job was not approved", "JOBFLEX took your {title} job offline because it was not approved."),
+    "Rejected": ("Your job was not approved", "JOBFLEX took your {title} job offline because it was not approved. "
+                 "You can correct it and send it again from your dashboard."),
     "Suspended": ("Your job was suspended", "JOBFLEX suspended your {title} job. Job seekers can't see it."),
     "Review": ("Your job is being reviewed", "JOBFLEX is reviewing your {title} job. Job seekers can't see it until that is done."),
     "Deleted": ("Your job was deleted", "JOBFLEX deleted your {title} job and its applications."),
@@ -237,8 +251,9 @@ def job_moderated(job, status, reason=""):
 
 
 def job_end_notices():
-    """Tell employers once when a paid job has at most WARN_DAYS days left, and once when it has ended."""
-    today = datetime.now(timezone.utc).date()
+    """Tell employers once when a paid job has at most WARN_DAYS days left. When it has ended, tell them and the
+    applicants who are still waiting for an answer, once."""
+    today = datetime.now(au_time.ZONE).date()
     for job in data.all_jobs():
         if not job.get("employer_id") or job.get("is_demo") or job["status"] not in ("Approved", job_store.EXPIRED):
             continue
@@ -257,6 +272,20 @@ def job_end_notices():
             continue
         if settings_store.claim(f"job-{kind}:{job['id']}:{end.isoformat()}"):
             notify("employer", job["employer_id"], kind, title, text, "/dashboard/employer")
+            if kind == "ended":
+                for a in job_store._open_applications([job["id"]]):
+                    notify("seeker", a["seeker_id"], "job", f"Job closed: {job['title']}",
+                           f"The {job['title']} job at {job['company']} is closed for new applicants. {job['company']} still "
+                           "has your application and can contact you.", "/seeker/applications", a["id"])
+
+
+def jobs_deleted(jobs, applications):
+    """Tell the people whose applications went away with these jobs ({id: job})."""
+    for a in applications:
+        job = jobs[a["job_id"]]
+        notify("seeker", a["seeker_id"], "job", f"Job removed: {job['title']}",
+               f"The {job['title']} job at {job['company']} was removed from JOBFLEX, so your application for it is closed. "
+               "It is no longer in your list of applications.", "/jobs")
 
 
 STAGE_NEWS = {

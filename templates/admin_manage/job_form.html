@@ -21,8 +21,8 @@
       {% if job[name] and job[name] not in options %}<option selected>{{ job[name] }}</option>{% endif %}
     </select></div>
     {% endfor %}
-    {{ ui.input('salary_min', 'salary_min', 'Lowest salary', job.salary_min or 0, 'number', 'per year', 'min="0"') }}
-    {{ ui.input('salary_max', 'salary_max', 'Highest salary', job.salary_max or 0, 'number', 'per year', 'min="0"') }}
+    {{ ui.input('salary_min', 'salary_min', 'Lowest salary', job.salary_min or '', 'number', 'per year', 'min="1" required') }}
+    {{ ui.input('salary_max', 'salary_max', 'Highest salary', job.salary_max or '', 'number', 'per year', 'min="1" required') }}
   </div>
   <div class="grid sm:grid-cols-3 gap-4">
     {{ ui.select('status', 'status', 'Status', statuses.items()|list, 'Approved' if job.ended else job.status or 'Approved') }}

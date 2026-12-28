@@ -293,7 +293,7 @@ def setup():
         if len(f["name"]) < 2:
             errors["company_name"] = "Enter your company name."
         elif not (existing and db.same_name(existing["name"], f["name"])) and db.company_name_taken(f["name"], emp["id"]):
-            errors["company_name"] = "Another employer already uses this company name. Contact us if it is your company."
+            errors["company_name"] = "Another employer already uses this company name, or one very like it. Contact us if it is your company."
         if f["country"] not in v.COUNTRY_BY_CODE:
             errors["country"] = "Choose a country."
         if len(f["registered_name"]) < 2:
@@ -315,6 +315,12 @@ def setup():
             f["phone"] = digits
 
         if not errors:
+            if existing and existing["name"] != f["name"]:      # before saving: if this fails, saving again repeats it
+                import job_store
+                import reviews
+                initials, color = db.company_look(f["name"])
+                job_store.rename_company(emp["id"], existing["name"], {"name": f["name"], "initials": initials, "color": color})
+                reviews.rename_company(existing["name"], f["name"])
             db.save_company(emp["id"], {**f, "is_registered": int(f["is_registered"])})
             flash("Company profile saved." if editing else "You're all set. Welcome to JOBFLEX.", "success")
             return redirect(next_url or url_for("employer_dashboard"))

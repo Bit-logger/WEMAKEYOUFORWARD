@@ -265,8 +265,8 @@ def _dollars(form, field, label):
         value = int(float(text))
     except (ValueError, OverflowError):
         value = -1
-    if not 0 <= value <= 10_000_000:
-        raise FormError(f"{label}: enter a whole number, like 65000.", field)
+    if not 1 <= value <= 10_000_000:
+        raise FormError(f"{label}: enter a whole number above 0, like 65000.", field)
     return value
 
 
@@ -412,7 +412,10 @@ def add_application(form):
 
 
 def set_stage(application_id, stage):
+    """Returns the application as it was before, or None when there is no such application."""
     if stage not in APPLICATION_STAGES:
         raise FormError("Choose the stage.", "stage")
-    return bool(get_db().table("applications").update(
-        {**_stage_values(stage), "updated_at": job_store._now().isoformat()}).eq("id", application_id).execute().data)
+    before = get_db().table("applications").select("id,job_id,seeker_id,stage").eq("id", application_id).limit(1).execute().data
+    done = get_db().table("applications").update(
+        {**_stage_values(stage), "updated_at": job_store._now().isoformat()}).eq("id", application_id).execute().data
+    return before[0] if before and done else None

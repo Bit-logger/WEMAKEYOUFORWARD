@@ -66,19 +66,67 @@ _FREE_MAIL_DOMAINS = {
     "proton.me", "protonmail.com", "pm.me", "zohomail.com", "zohomail.in", "mail.com", "tutanota.com", "tuta.io",
     "fastmail.com", "hey.com", "inbox.com", "web.de", "mail.ru", "qq.com", "163.com", "126.com",
     "bigpond.com", "bigpond.net.au", "optusnet.com.au", "tpg.com.au", "iinet.net.au",
-    "mailinator.com", "guerrillamail.com", "10minutemail.com", "yopmail.com", "temp-mail.org",
 }
+# Well-known services that give anybody a mailbox for a few minutes. New ones appear all the time, so this list stops the
+# common ones; an account still works only after its email address has been confirmed.
+_THROWAWAY_DOMAINS = {
+    "10minutemail.com", "10minutemail.net", "10minutemail.org", "20minutemail.com", "33mail.com", "anonbox.net",
+    "burnermail.io", "byom.de", "deadaddress.com", "discard.email", "discardmail.com", "dispostable.com", "dropmail.me",
+    "emailondeck.com", "fakeinbox.com", "fakemail.net", "fakemailgenerator.com", "getairmail.com", "getnada.com",
+    "grr.la", "guerrillamail.biz", "guerrillamail.com", "guerrillamail.de", "guerrillamail.info", "guerrillamail.net",
+    "guerrillamail.org", "guerrillamailblock.com", "harakirimail.com", "inboxbear.com", "inboxkitten.com", "incognitomail.org",
+    "jetable.org", "mail-temp.com", "mail.tm", "mailcatch.com", "maildrop.cc", "mailexpire.com", "mailinator.com",
+    "mailinator.net", "mailnesia.com", "mailnull.com", "mailsac.com", "mailtemp.net", "minuteinbox.com", "mintemail.com",
+    "mohmal.com", "moakt.cc", "moakt.com", "mytemp.email", "nada.email", "one-time.email", "pokemail.net", "sharklasers.com",
+    "spam4.me", "spambog.com", "spambox.us", "spamex.com", "spamgourmet.com", "temp-mail.io", "temp-mail.org", "tempail.com",
+    "tempemail.com", "tempinbox.com", "tempmail.com", "tempmail.dev", "tempmail.net", "tempmail.plus", "tempmailo.com",
+    "tempr.email", "throwawaymail.com", "trash-mail.com", "trashmail.com", "trashmail.de", "trashmail.net", "trbvm.com",
+    "wegwerfmail.de", "yopmail.com", "yopmail.fr", "yopmail.net",
+}
+THROWAWAY_ERROR = "Temporary email addresses can't be used. Enter an address you will keep, so that employers can reach you."
 COMPANY_EMAIL_ERROR = ("Use your company email address, like you@yourcompany.com. Personal addresses such as Gmail, "
                        "Outlook or Yahoo can't be used for an employer account.")
 
 
 def is_company_email(email):
     domain = normalise_email(email).rpartition("@")[2]
-    return bool(domain) and domain not in _FREE_MAIL_DOMAINS and domain.split(".")[0] not in _FREE_MAIL_NAMES
+    return (bool(domain) and domain not in _FREE_MAIL_DOMAINS and domain.split(".")[0] not in _FREE_MAIL_NAMES
+            and not is_throwaway_email(email))
+
+
+def is_throwaway_email(email):
+    parts = normalise_email(email).rpartition("@")[2].split(".")            # eu.mailinator.com is mailinator.com too
+    return any(".".join(parts[i:]) in _THROWAWAY_DOMAINS for i in range(len(parts) - 1))
+
+
+def validate_new_email(email):
+    """For a new job seeker account. Accounts that exist already can always log in."""
+    return validate_email(email) or (THROWAWAY_ERROR if is_throwaway_email(email) else None)
 
 
 def validate_company_email(email):
     return validate_email(email) or (None if is_company_email(email) else COMPANY_EMAIL_ERROR)
+
+
+# What people choose most. Compared without the numbers and signs around the word and with "0" read as "o" and so on, so
+# "Password1", "p@ssw0rd!" and "123qwerty" are all found.
+_EASY_WORDS = {
+    "abc", "abcd", "abcde", "abcdef", "abcdefg", "abcdefgh", "admin", "administrator", "asdf", "asdfgh", "asdfghjkl",
+    "australia", "baseball", "changeme", "computer", "cricket", "dragon", "employer", "football", "hello", "iloveyou",
+    "india", "jobflex", "jobseeker", "jordan", "letmein", "login", "master", "melbourne", "michael", "monkey", "mypassword",
+    "pass", "password", "passwords", "princess", "qazwsx", "qwer", "qwert", "qwerty", "qwertyui", "qwertyuiop", "samsung",
+    "secret", "shadow", "summer", "sunshine", "superman", "sydney", "test", "testing", "welcome", "winter", "zxcvbnm",
+}
+_EASY_MIXES = {"1q2w3e4r", "1q2w3e4r5t", "q1w2e3r4", "q1w2e3r4t5", "1qaz2wsx", "a1b2c3d4", "abc123abc", "qwe123qwe", "123abc123"}
+_LOOKALIKES = str.maketrans("@$013457", "asoieast")
+
+
+def _easy_password(password):
+    text = password.lower()
+    word = re.sub(r"^[\W\d_]+|[\W\d_]+$", "", text)                        # the word without what is around it
+    swapped = re.sub(r"[\d\W_]+$", "", text).translate(_LOOKALIKES)         # p@ssw0rd1 -> password
+    return (len(word) < 3 or word in _EASY_WORDS or swapped in _EASY_WORDS or text in _EASY_MIXES
+            or len(set(text)) < 4)                                           # aaaaaaa1
 
 
 def validate_new_password(password):
@@ -90,6 +138,8 @@ def validate_new_password(password):
         return "Use 128 characters or fewer."
     if not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
         return "Include at least one letter and one number."
+    if _easy_password(password):
+        return "That password is too easy to guess. Choose a less common one, for example three words and a number."
     return None
 
 

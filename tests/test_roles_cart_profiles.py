@@ -7,6 +7,7 @@ import json
 import re
 import pytest
 
+import au_time
 import app as app_module
 import data
 import inbox
@@ -219,7 +220,7 @@ def test_two_tabs_do_not_pay_twice(employer, monkeypatch):
 def test_one_notice_when_a_job_has_ended(application, fake_db, ctx):
     def news():
         return [n["kind"] for n in fake_db.rows["notifications"] if n["employer_id"] == 1 and n["kind"].startswith("end")]
-    day = lambda n: (datetime.now(timezone.utc) + timedelta(days=n)).date().isoformat()  # noqa: E731
+    day = lambda n: (datetime.now(au_time.ZONE) + timedelta(days=n)).date().isoformat()  # noqa: E731
     job_store.update_job(application[0], live_from=day(-20))                # a closing date from before that is an old one
     for ends, expected in ((day(-30), []), (day(10), []), (day(0), ["ending"]), (day(-1), ["ending", "ended"])):
         job_store.update_job(application[0], closing_date=ends)

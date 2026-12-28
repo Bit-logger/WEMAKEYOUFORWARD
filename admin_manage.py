@@ -258,9 +258,12 @@ def create_blueprint(admin_path):
 
     @api("/applications/<int:application_id>/stage")
     def api_application_stage(form, application_id):
-        done = rec.set_stage(application_id, form.get("stage"))
+        before = rec.set_stage(application_id, form.get("stage"))
         _note(stage=str(form.get("stage"))[:20])
-        return done and {"message": "Stage saved."}
+        job = before and job_store.get_job(before["job_id"])
+        if job and before["stage"] != form.get("stage"):
+            inbox.stage_changed(before, job, form["stage"])
+        return before and {"message": "Stage saved."}
 
     @api("/prices")
     def api_price_create(form):

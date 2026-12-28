@@ -121,14 +121,14 @@ def _money(val):
     if val is None or (isinstance(val, str) and not val.strip()):
         return None
     if isinstance(val, (int, float)):
-        number = float(val)
+        number = val                            # not float(val): that fails for a number with hundreds of digits
     else:
         text = str(val).strip().lower().replace(",", "")
         match = re.search(r"(\d+(?:\.\d+)?)\s*(k)?", text)
         if not match:
             return None
         number = float(match.group(1)) * (1000 if match.group(2) else 1)
-    if not 0 <= number <= 10_000_000:           # also refuses NaN
+    if not 1 <= number <= 10_000_000:           # also refuses NaN
         return None
     return int(round(number))
 
@@ -234,9 +234,9 @@ def normalize_job(item):
             issues.append(f"{LABELS[key]} is required." if not given else
                           f"{LABELS[key]} '{given}' is not valid. Use one of: {', '.join(options)}.")
     if s_min is None:
-        issues.append("Salary Min is required (numbers only).")
+        issues.append("Salary Min is required: a yearly amount above 0, numbers only.")
     if s_max is None:
-        issues.append("Salary Max is required (numbers only).")
+        issues.append("Salary Max is required: a yearly amount above 0, numbers only.")
     if s_min is not None and s_max is not None and s_max < s_min:
         s_min, s_max = s_max, s_min
     if closing_err:
