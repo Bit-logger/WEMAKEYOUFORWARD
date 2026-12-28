@@ -179,6 +179,10 @@ class _Query:
     def neq(self, col, val):
         return self._filter(col, lambda v: v is not None and v != val)
 
+    def like(self, col, pattern):
+        assert pattern.endswith("%") and "%" not in pattern[:-1], "only 'starts with' is needed so far"
+        return self._filter(col, lambda v: str(v or "").startswith(pattern[:-1]))
+
     def is_(self, col, val):
         assert val == "null"
         return self._filter(col, lambda v: v is None)

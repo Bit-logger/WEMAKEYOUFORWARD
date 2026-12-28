@@ -16,10 +16,12 @@ import auth_common
 import data
 import inbox
 import job_store
+import launch_check
 import payments
 import price_plans
 import questions
 import reviews
+import security
 import services
 import site_content
 from db import schema_missing
@@ -42,6 +44,7 @@ API_RULES = {
     "adminmanage.api_content_reset": ("content.manage", True),
     "adminmanage.api_review_status": ("reviews.manage", False),
     "adminmanage.api_review_delete": ("reviews.manage", True),
+    "adminmanage.api_test_email": ("services.manage", False),
     "adminmanage.api_service_create": ("services.manage", True),
     "adminmanage.api_service_update": ("services.manage", True),
     "adminmanage.api_service_delete": ("services.manage", True),
@@ -192,7 +195,8 @@ def create_blueprint(admin_path):
 
     @page("/services", "services.manage")
     def services_page():
-        return show("services", rows=services.services(fresh=True), states=services.STATES)
+        return show("services", rows=services.services(fresh=True), states=services.STATES,
+                    launch=launch_check.rows(), launch_states=launch_check.STATES, by_hand=launch_check.BY_HAND)
 
     @page("/content", "content.manage")
     def content_page():
@@ -224,6 +228,18 @@ def create_blueprint(admin_path):
         service_id = services.create(form)
         _note(service_id=service_id)
         return {"message": "Service added.", "id": service_id}
+
+    @api("/services/test-email")
+    def api_test_email(form):
+        """To the signed-in admin only, so it can't be used to write to strangers."""
+        me = aa.current_admin()
+        if security.too_often(("test-email", me["id"]), 3):
+            raise services.ServiceError("Please wait a minute before you send another one.")
+        problem = auth_common.send_email(me["email"], "JOBFLEX test email", "Hello,\n\nthis is the test email you asked for on the "
+                                         "Services page. Emails from the JOBFLEX website work.")
+        if problem:
+            raise services.ServiceError(problem)
+        return {"message": "Sent to your own email address. Look in your inbox, and in the spam folder."}
 
     @api("/services/<service_id>")
     def api_service_update(form, service_id):

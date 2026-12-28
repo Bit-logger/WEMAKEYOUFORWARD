@@ -1206,7 +1206,7 @@ def api_admin_delete_user(user_type, user_id):
             reason = _admin_reason()
             support = site_content.values("contact")["support_email"]
             auth_common.in_background(
-                auth_common.send_email, employer["email"], "Your JOBFLEX account was deleted",
+                auth_common.email_with_retry, employer["email"], "Your JOBFLEX account was deleted",
                 "Hello,\n\nJOBFLEX deleted your employer account with its jobs and applications."
                 + (f"\n\nReason: {reason}" if reason else "") + f"\n\nQuestions? Write to {support}.")
     return jsonify({"ok": ok, "message": msg}), 200 if ok else 400
