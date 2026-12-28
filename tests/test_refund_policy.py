@@ -40,6 +40,7 @@ def test_an_invoice_is_a_tax_invoice_only_with_gst(admin, employer, stripe_on, f
     assert webhook("checkout.session.completed", sale(ad)).status_code == 200
     path = f"/employer/billing/{next(o['id'] for o in fake_db.rows['job_orders'] if o['job_id'] == ad)}"
     html = public(path, employer)
+    assert "3 Heyfield Drive, Truganina VIC 3029" in html and "3 Heyfield Drive" in public("/contact")
     assert "Tax invoice JF-" in html and "ABN 31 704 224 877" in html and "A$2.64" in html and "not a tax invoice" not in html
     admin.post("/content/contact", {**site_content.values("contact"), "gst": False})
     html = public(path, employer)

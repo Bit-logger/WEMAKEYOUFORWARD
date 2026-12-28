@@ -96,7 +96,8 @@ GROUPS = {
                     _f("abn", "ABN (11 digits, empty = not shown)", "31 704 224 877", 14, optional=True),
                     _f("phone", "Phone number for customers (empty = not shown)", "0415 161 891", 30, optional=True),
                     _f("gst", "Registered for GST: prices include GST and invoices are tax invoices", True, kind=CHECK),
-                    _f("address", "Business address for customers (empty = not shown)", "", 200, optional=True),
+                    _f("address", "Business address for customers (empty = not shown)",
+                       "3 Heyfield Drive, Truganina VIC 3029", 200, optional=True),
                     _f("contact_text", "Contact page: text under the title", "Questions about your account, a job post, a "
                        "payment or your privacy? Email us.", 300, TEXT, True),
                     _f("contact_title", "Contact page: box title", "Email support", 60),
