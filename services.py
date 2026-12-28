@@ -71,7 +71,7 @@ DEFAULTS = [
         "Before the public launch: finish the business details and change from test keys to live keys."],
        "2026-12-21", ends=False,
        help_link="https://docs.stripe.com/get-started/checklist/go-live"),
-    _s("cloudflare", "Cloudflare", "Sends visitors of jobflex.com.au to the website and protects it.", "Free plan",
+    _s("cloudflare", "Cloudflare", "Sends visitors of jobflex.com.au to the website. It also protects the website once its proxy is on.", "Free plan",
        "https://dash.cloudflare.com/?to=/:account/billing",
        ["Open the link to see the plan and any bills.", "Change DNS records only here, never at VentraIP."],
        "2026-12-21", ends=False),

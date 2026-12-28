@@ -47,5 +47,6 @@ class ClientIPMiddleware:
         peer = parse_ip(environ.get("REMOTE_ADDR"))
         if peer:
             visitor = parse_ip(environ.get("HTTP_CF_CONNECTING_IP")) if is_cloudflare(peer) else None
+            environ["jobflex.cloudflare"] = is_cloudflare(peer)         # for launch_check.py
             environ["REMOTE_ADDR"] = str(visitor or peer)
         return self.wsgi_app(environ, start_response)

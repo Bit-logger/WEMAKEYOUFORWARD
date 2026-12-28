@@ -10,6 +10,7 @@ import os
 import secrets
 import smtplib
 import ssl
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 import urllib.error
@@ -231,12 +232,44 @@ def session_is_current(row):
     return session.get("auth_at", 0) >= limit - 5      # servers' clocks can differ by a moment
 
 
+# Why an email was not sent
+MAIL_OFF = "The mail server is not set (SMTP_HOST)."
+MAIL_LOGIN = "The mail server refused the user name or password (SMTP_USER, SMTP_PASSWORD)."
+MAIL_REFUSED = "The mail server refused this email. Check that MAIL_FROM is an address it may send from."
+MAIL_DOWN = "The mail server did not answer. Check SMTP_HOST and SMTP_PORT, or try again later."
+
+
+def _mail_error(exc):
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        codes = [code for code, _text in exc.recipients.values()]
+    else:
+        codes = [getattr(exc, "smtp_code", 0)]
+    if not any(500 <= code < 600 for code in codes):
+        return MAIL_DOWN                                       # no connection, or "not now": worth another try
+    return MAIL_LOGIN if isinstance(exc, smtplib.SMTPAuthenticationError) else MAIL_REFUSED
+
+
+def email_with_retry(to, subject, body, waits=(60, 900)):
+    """For in_background(). When the mail server does not answer, try again after 1 and after 15 minutes."""
+    if send_email(to, subject, body) != MAIL_DOWN or not waits:
+        return
+    app = current_app._get_current_object()
+
+    def again():
+        with app.app_context():
+            in_background(email_with_retry, to, subject, body, waits[1:])
+    timer = threading.Timer(waits[0], again)                   # waiting must not occupy a background worker
+    timer.daemon = True
+    timer.start()
+
+
 def send_email(to, subject, body):
+    """None when the mail server took the email, else the reason why not (one of the MAIL_ texts)."""
     host = os.environ.get("SMTP_HOST")
     if not host:
         # Never log the address or the text: these emails can contain sign-in links.
         current_app.logger.warning("SMTP is not configured: an email was not sent (%s).", subject)
-        return
+        return MAIL_OFF
     msg = EmailMessage()
     msg["From"] = os.environ.get("MAIL_FROM", "JOBFLEX <no-reply@jobflex.com.au>")
     msg["To"] = to
@@ -255,8 +288,9 @@ def send_email(to, subject, body):
             if os.environ.get("SMTP_USER"):
                 smtp.login(os.environ["SMTP_USER"], os.environ.get("SMTP_PASSWORD", ""))
             smtp.send_message(msg)
-    except Exception:  # never reveal mail failures to the visitor
+    except Exception as exc:  # never reveal mail failures to the visitor
         current_app.logger.exception("Failed to send an email (%s)", subject)
+        return _mail_error(exc)
 
 
 def smtp_settings():

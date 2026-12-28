@@ -25,6 +25,21 @@
 </form>
 {% endmacro %}
 {% block manage %}
+{% set launch_chips = {'todo': 'chip-rose', 'advice': 'chip-amber', 'done': 'chip-mint'} %}
+{% set open = launch|selectattr('state', 'equalto', 'todo')|list|length %}
+<section class="card p-5 mb-6" aria-labelledby="launch-title">
+  <h2 id="launch-title" class="font-semibold text-navy">Ready for the launch?</h2>
+  <p class="text-sm text-ink/70 mt-1">{% if open %}{{ open }} thing{{ '' if open == 1 else 's' }} still needed.{% else %}Everything the website can check is done.{% endif %} Settings are changed in Azure, under Environment variables.</p>
+  <ul class="mt-4 divide-y divide-grey-line">
+    {% for c in launch %}
+    <li class="py-2.5 text-sm"><span class="font-semibold text-navy">{{ c.name }}</span> <span class="chip {{ launch_chips[c.state] }}">{{ launch_states[c.state] }}</span>
+      <p class="text-ink/70 break-words">{{ c.text }}</p></li>
+    {% endfor %}
+  </ul>
+  <button type="button" class="btn btn-outline btn-sm mt-3" data-admin-post="/api/admin/services/test-email">Send me a test email</button>
+  <h3 class="font-semibold text-navy text-sm mt-5">Check these yourself</h3>
+  <ul class="list-disc pl-5 mt-1 space-y-1 text-sm text-ink/70">{% for line in by_hand %}<li>{{ line }}</li>{% endfor %}</ul>
+</section>
 <div class="space-y-3 mb-10">
   {% for s in rows %}
   <article class="card p-5" id="service-{{ s.id }}">

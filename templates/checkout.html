@@ -58,6 +58,7 @@
         <span class="font-display font-semibold text-navy">Total</span>
         <span class="font-display font-bold text-lg text-navy">A${{ package.price|money }} AUD</span>
       </div>
+      {% if contact_text.gst %}<p class="text-xs text-ink/50 mt-2">Price includes GST.</p>{% endif %}
     </div>
   </div>
 

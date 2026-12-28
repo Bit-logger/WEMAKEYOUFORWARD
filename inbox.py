@@ -75,7 +75,7 @@ def notify(role, account_id, kind, title, body="", link="", application_id=None,
                 "Hello,", body or title, email_only,
                 f"Open JOBFLEX: {base}{link}" if base else "Log in to JOBFLEX to see it.",
                 "You can turn these emails off" + (f": {base}/{role}/account" if base else " in your account settings.")]))
-            auth_common.in_background(auth_common.send_email, rows[0]["email"], title, text)
+            auth_common.in_background(auth_common.email_with_retry, rows[0]["email"], title, text)
     except Exception as exc:
         log.warning("Notification email not sent (%s)", type(exc).__name__)
 

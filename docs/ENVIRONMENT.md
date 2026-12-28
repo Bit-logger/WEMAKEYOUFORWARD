@@ -45,6 +45,7 @@ SMTP under Supabase -> Authentication -> Emails.
 | `SCM_DO_BUILD_DURING_DEPLOYMENT` | `true` (Azure installs `requirements.txt`) | **Yes on Azure** |
 | `JOBFLEX_DEMO_MODE` | empty. Never `1` on the live site | - |
 | `JOB_POST_PRICE` | default `29` (AUD). Counts only until the price is saved on the admin Prices page ([ADMIN_CONTROL.md](ADMIN_CONTROL.md)) | Optional |
+| `SEARCH_INDEXING` | `1` from launch day. Empty before: then Google is told not to list the site | **Yes, at launch** |
 | `LOCATION_SCOPE` | `AU` or `WORLD`; an admin can change it later | Optional |
 | `ADMIN_ALLOWED_IPS` | only these addresses can open the admin pages | Optional |
 | `AUTH_RATE_LIMIT_PER_MINUTE`, `JOBS_CACHE_SECONDS`, `STATIC_MAX_AGE` | defaults `20`, `10`, `3600` | Optional |
@@ -58,7 +59,8 @@ newest first, for changing key 5 without losing data). More admin settings: `doc
 ## GitHub (repository -> Settings -> Secrets and variables -> Actions -> **Variables**)
 
 No secrets. `AZURE_DEPLOY_ENABLED` (`true` switches deployment on), `AZURE_WEBAPP_NAME`, `AZURE_CLIENT_ID`,
-`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SITE_URL`.
+`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SITE_URL`. `SITE_URL` also switches on the site check: GitHub opens the live site
+every 15 minutes and sends an email when it or its database does not answer.
 
 ## One-time settings inside Supabase
 

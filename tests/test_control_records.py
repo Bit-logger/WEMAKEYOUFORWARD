@@ -49,6 +49,7 @@ CALLS = [("/jobs", "jobs.edit", False), ("/jobs/1", "jobs.edit", False),
          ("/prices/standard/active", "prices.manage", True), ("/prices/standard/delete", "prices.manage", True),
          ("/content/home", "content.manage", True), ("/content/home/reset", "content.manage", True),
          ("/reviews/1/status", "reviews.manage", False), ("/reviews/1/delete", "reviews.manage", True),
+         ("/services/test-email", "services.manage", False),
          ("/services", "services.manage", True), ("/services/azure", "services.manage", True),
          ("/services/nothing/delete", "services.manage", True)]
 

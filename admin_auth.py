@@ -1082,8 +1082,7 @@ def _send(to, subject, body):
     if not mail_configured() or not to:
         return False                                   # never log message bodies when mail is not configured
     try:
-        auth_common.send_email(to, subject, body)
-        return True
+        return auth_common.send_email(to, subject, body) is None
     except Exception:
         return False
 
