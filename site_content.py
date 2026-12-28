@@ -90,11 +90,12 @@ GROUPS = {
                     "around the world.", 300, TEXT, True)]},
     "contact": {"name": "Contact and footer", "icon": "mail", "page": "contact",
                 "hint": "The email address, company name and ACN are used everywhere on the website.", "fields": [
-                    _f("support_email", "Support email address", "support@jobflex.com.au", 120),
+                    _f("support_email", "Support email address", "info@jobflex.com.au", 120),
                     _f("company", "Company name", "JOBFLEX PTY LTD", 80),
                     _f("acn", "ACN (9 digits)", "704 224 877", 11),
-                    _f("abn", "ABN (11 digits, empty = not shown)", "", 14, optional=True),
-                    _f("phone", "Phone number for customers (empty = not shown)", "", 30, optional=True),
+                    _f("abn", "ABN (11 digits, empty = not shown)", "31 704 224 877", 14, optional=True),
+                    _f("phone", "Phone number for customers (empty = not shown)", "0415 161 891", 30, optional=True),
+                    _f("gst", "Registered for GST: prices include GST and invoices are tax invoices", True, kind=CHECK),
                     _f("address", "Business address for customers (empty = not shown)", "", 200, optional=True),
                     _f("contact_text", "Contact page: text under the title", "Questions about your account, a job post, a "
                        "payment or your privacy? Email us.", 300, TEXT, True),
@@ -260,6 +261,8 @@ def save(group, form):
             if not v.is_valid_abn(new["abn"]):
                 raise ContentError("This is not a valid ABN. Check the 11 digits.", "abn")
             new["abn"] = v.format_abn(v.digits_only(new["abn"]))
+        elif new["gst"]:
+            raise ContentError("A tax invoice needs the ABN.", "abn")
     if group == "announcement" and new["on"] and not new["text"]:
         raise ContentError("Type the text to show.", "text")
     kept = {f["key"]: new[f["key"]] for f in spec["fields"] if new[f["key"]] != f["default"]}

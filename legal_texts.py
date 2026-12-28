@@ -75,7 +75,7 @@ PRIVACY_SECTIONS = [
      'Information Commissioner (OAIC) at oaic.gov.au.'),
 ]
 
-TERMS_SUBTITLE = 'Effective: 28 December 2026 · Governing law: New South Wales, Australia'
+TERMS_SUBTITLE = 'Effective: 28 December 2026 · Governing law: Victoria, Australia'
 
 TERMS_SECTIONS = [
     ('1. Acceptance of Terms',
@@ -103,7 +103,7 @@ TERMS_SECTIONS = [
      '- Each job post is charged a flat fee per job (A${job_price} AUD), every time a job is posted. '
      'Bulk uploads are charged per job.\n'
      '- Prices are in Australian dollars. The total shown before you pay is the full price, including '
-     'GST if it applies.\n'
+     'GST. You get a tax invoice on your Billing page.\n'
      '- Payments are processed by Stripe. Your card details never reach JOBFLEX.\n'
      '- A job post goes live only after the payment is confirmed. It stays live for {job_days}, '
      'unless you choose an earlier closing date or buy more time.\n'
@@ -123,9 +123,9 @@ TERMS_SECTIONS = [
      'be filled. JOBFLEX shall not be liable for indirect, incidental, or consequential damages '
      'resulting from platform use.'),
     ('7. Governing Law & Jurisdiction',
-     'These terms are governed by the laws of the State of New South Wales, Australia. Any disputes '
-     'arising out of these terms shall be subject to the exclusive jurisdiction of the courts of New '
-     'South Wales.'),
+     'These terms are governed by the laws of the State of Victoria, Australia. Any disputes '
+     'arising out of these terms shall be subject to the exclusive jurisdiction of the courts of '
+     'Victoria.'),
     ('8. Changes and Contact',
      'We may update these terms. The date at the top shows the current version. A change does not '
      'reduce your rights for a job post you already paid for.\n\n'
@@ -146,17 +146,20 @@ REFUNDS_SECTIONS = [
      'refund for the unused part.\n\n'
      '**Nothing in this policy limits these rights.**'),
     ('3. When We Refund You',
-     'We refund the payment when:\n\n'
+     'You can cancel a job post for any reason and get a full refund if you ask us within **48 hours** '
+     'of paying. We then take the job post offline.\n\n'
+     'We also refund the payment at any time when:\n\n'
      '- you were charged twice for the same job post;\n'
      '- you paid, but your job post did not go live and we cannot publish it promptly;\n'
      '- you were charged a different amount from the total shown before you paid (we refund the '
      'difference);\n'
      '- we removed your job post by mistake and cannot put it back promptly.'),
     ('4. When We Do Not Refund',
-     'Unless the law requires it, we do not refund a job post that is already live because:\n\n'
+     'Unless the law requires it, we do not refund a job post after the 48 hours because:\n\n'
      '- you changed your mind, filled the role or closed the job early;\n'
-     '- you received fewer applications than you hoped for;\n'
-     '- we removed the job post because it breaks our Terms of Service.'),
+     '- you received fewer applications than you hoped for.\n\n'
+     'We do not refund a job post that we removed because it breaks our Terms of Service, unless the '
+     'law requires it.'),
     ('5. Cancelling Before You Pay',
      'A job in your cart costs nothing. You can edit or remove it at any time. If you leave the Stripe '
      'payment page without paying, you are not charged and your job stays in the cart.'),

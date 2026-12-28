@@ -34,7 +34,7 @@ class PublicContentTests(unittest.TestCase):
         html = self.text("/")
         for link in ('href="/privacy"', 'href="/terms"', 'href="/refund-policy"', 'href="/contact"'):
             self.assertIn(link, html)
-        self.assertIn("mailto:support@jobflex.com.au", self.text("/contact"))
+        self.assertIn("mailto:info@jobflex.com.au", self.text("/contact"))
 
     def test_home_counts_are_real(self):
         with mock.patch.object(data, "live_jobs", return_value=[]):

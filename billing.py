@@ -1,4 +1,6 @@
 """The employer's payments, with a printable invoice for each paid job (made from job_orders)."""
+from decimal import ROUND_HALF_UP, Decimal
+
 from flask import Blueprint, abort, render_template
 
 import data
@@ -28,10 +30,16 @@ def _refunded(payment):
     return float(payment.get("refunded_amount") or 0)
 
 
+def gst_in(amount):
+    """The GST inside a price that includes it: one eleventh."""
+    return float((Decimal(str(amount)) / 11).quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
 def _invoice(order, payments):
     payment = payments.get(order.get("payment_session")) or {}
     job = job_store.get_job(order["job_id"]) if order.get("job_id") else None
     return {"id": order["id"], "number": f"JF-{order['id']:06d}", "amount": float(order.get("amount") or 0),
+            "gst": gst_in(order.get("amount") or 0),
             "date": str(order.get("created_at") or "")[:10], "job": job["title"] if job else "Deleted job",
             "job_id": job["id"] if job else None, "days": order.get("days"),
             "status": {"refunded": "Refunded", "part_refunded": "Partly refunded"}.get(payment.get("status"), "Paid"),
