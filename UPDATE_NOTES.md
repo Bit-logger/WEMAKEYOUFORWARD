@@ -1,3 +1,5 @@
+> Old notes, kept for history. How the project works today: [README.md](README.md) and the `docs` folder.
+
 # JOBFLEX update - setup steps (do these in order)
 
 1. **Copy the files** in this zip over your project (same folder paths). Nothing else is removed.

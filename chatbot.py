@@ -8,14 +8,14 @@ built-in rule-based assistant, so the bot always answers (even offline / without
 Only signed-in seekers and employers can use it.
 """
 import re
-import time
 
-from flask import Blueprint, current_app, jsonify, request, session
+from flask import Blueprint, current_app, jsonify, request
 
 import data
 import groq_service
 import job_store
 import price_plans
+import security
 import seeker_store as store
 from employer_auth import current_company, current_employer
 from seeker_auth import current_seeker
@@ -24,8 +24,7 @@ bp = Blueprint("chatbot", __name__)
 
 MAX_MESSAGE = 600
 MAX_HISTORY = 8
-RATE_WINDOW = 60          # seconds
-RATE_LIMIT = 20           # messages per window per session
+RATE_LIMIT = 20           # messages a minute per account
 
 SEEKER_SUGGESTIONS = ["Find Python jobs", "Improve my resume", "Interview tips", "How do job matches work?"]
 EMPLOYER_SUGGESTIONS = ["How do I post a job?", "What does it cost?", "Review my applicants", "Tips for a better job ad"]
@@ -48,17 +47,6 @@ def _who():
     if seeker:
         return "seeker", (store.seeker_display(seeker).get("first_name") or "there")
     return None, ""
-
-
-def _rate_limited():
-    now = time.time()
-    stamps = [t for t in session.get("_chat_ts", []) if now - t < RATE_WINDOW]
-    if len(stamps) >= RATE_LIMIT:
-        session["_chat_ts"] = stamps
-        return True
-    stamps.append(now)
-    session["_chat_ts"] = stamps
-    return False
 
 
 def _keywords(text):
@@ -222,7 +210,8 @@ def chat():
     message = str(payload.get("message") or "").strip()[:MAX_MESSAGE]
     if not message:
         return jsonify({"ok": False, "error": "Type a message first."}), 400
-    if _rate_limited():
+    account = current_seeker() if role == "seeker" else current_employer()
+    if security.too_often(("chat", role, account["id"]), RATE_LIMIT):
         return jsonify({"ok": False, "error": "You're sending messages too quickly. Please wait a moment."}), 429
 
     ctx = _seeker_context(current_seeker()) if role == "seeker" else _employer_context(current_employer())

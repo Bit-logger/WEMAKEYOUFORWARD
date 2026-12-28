@@ -1,10 +1,11 @@
+-c constraints.txt
 Flask==3.1.3
 gunicorn==23.0.0
 supabase>=2.15,<3.0
 python-dotenv>=1.0,<2.0
-httpx>=0.28.0
-pypdf>=5.0.0
-openpyxl>=3.1.0
+httpx>=0.28.0,<1.0
+pypdf>=7.3,<8.0            # cv_files.py sets its limits against harmful PDFs
+openpyxl>=3.1.0,<4.0
 cryptography>=43.0.0
 tzdata>=2024.1              # time zones for interview emails (servers without system data)
 

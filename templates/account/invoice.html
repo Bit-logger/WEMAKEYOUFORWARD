@@ -15,7 +15,7 @@
 <div class="max-w-3xl mx-auto px-4 md:px-8 py-8 md:py-10">
   <div class="flex items-center justify-between gap-3 mb-5 no-print">
     <a href="{{ url_for('billing.overview') }}" class="nx-link text-sm"><i data-lucide="arrow-left" class="w-4 h-4"></i>Billing</a>
-    <button type="button" class="btn btn-primary btn-sm" onclick="window.print()"><i data-lucide="printer" class="w-4 h-4"></i>Print or save as PDF</button>
+    <button type="button" class="btn btn-primary btn-sm" data-page-action="print"><i data-lucide="printer" class="w-4 h-4"></i>Print or save as PDF</button>
   </div>
   <article class="jf-invoice p-6 md:p-10">
     <div class="flex items-start justify-between gap-4 flex-wrap">

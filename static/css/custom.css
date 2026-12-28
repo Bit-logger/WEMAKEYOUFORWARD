@@ -196,11 +196,12 @@ body {
 .nx-modal {
   position: fixed; top: 50%; left: 50%; z-index: 94;
   transform: translate(-50%, -48%) scale(0.96); opacity: 0; pointer-events: none;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  visibility: hidden;                            /* a closed one can't be reached with the Tab key */
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s 0.2s;
   width: min(520px, calc(100vw - 2rem));
   max-height: calc(100vh - 3rem); overflow-y: auto;
 }
-.nx-modal.open { transform: translate(-50%, -50%) scale(1); opacity: 1; pointer-events: auto; }
+.nx-modal.open { transform: translate(-50%, -50%) scale(1); opacity: 1; visibility: visible; transition-delay: 0s; pointer-events: auto; }
 
 .nx-drawer {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 94;

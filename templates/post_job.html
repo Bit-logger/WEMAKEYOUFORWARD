@@ -1,18 +1,18 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Edit draft' if draft else 'Post a Job' }} — JOBFLEX{% endblock %}
+{% block title %}{{ 'Edit job' if posted else 'Edit draft' if draft else 'Post a Job' }} — JOBFLEX{% endblock %}
 {% import "_questions.html" as questions_ui %}
 {% block content %}
 
 <div class="max-w-3xl mx-auto px-5 md:px-8 py-8 md:py-10">
   <div class="flex items-center gap-3 mb-2">
     <span class="icon-badge icon-badge-mint w-10 h-10"><i data-lucide="plus-circle" class="w-5 h-5"></i></span>
-    <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">{{ 'Correct your job' if resend else 'Edit your draft' if draft else 'Post a job' }}</h1>
+    <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">{{ 'Correct your job' if resend else 'Edit your job' if posted else 'Edit your draft' if draft else 'Post a job' }}</h1>
   </div>
-  <p class="text-sm text-cream/50 mb-8">{% if resend %}You have already paid for this job. Correct it and send it again: JOBFLEX checks it before it goes online.{% else %}It takes about 3 minutes. You can review everything before it goes live.{% endif %}</p>
+  <p class="text-sm text-cream/50 mb-8">{% if resend %}You have already paid for this job. Correct it and send it again: JOBFLEX checks it before it goes online.{% elif posted %}Your changes are shown right away and cost nothing. The title, location and industry stay as they were paid for.{% else %}It takes about 3 minutes. You can review everything before it goes live.{% endif %}</p>
 
   <!-- Stepper -->
   <div class="flex items-center mb-9" id="wizard-stepper">
-    {% for step in ['Job Details', 'Preferences', 'Review'] + ([] if resend else ['Payment']) %}
+    {% for step in ['Job Details', 'Preferences', 'Review'] + ([] if resend or posted else ['Payment']) %}
     <div class="flex items-center {{ '' if loop.last else 'flex-1' }}">
       <div class="flex flex-col items-center gap-2" data-step-indicator="{{ loop.index }}">
         <div class="w-8 h-8 rounded-full border-2 border-white/20 flex items-center justify-center font-display font-bold text-xs text-cream/40 step-circle">{{ loop.index }}</div>
@@ -23,14 +23,14 @@
     {% endfor %}
   </div>
 
-  <form id="post-job-form" class="card p-6 md:p-8" data-account="{{ employer_user.id }}" {% if resend %}data-resend{% endif %} {% if draft %}data-draft='{{ draft|tojson|forceescape }}'{% endif %}>
+  <form id="post-job-form" class="card p-6 md:p-8" data-account="{{ employer_user.id }}" {% if resend or posted %}data-paid="{{ 'Send again' if resend else 'Save changes' }}"{% endif %} {% if draft %}data-draft='{{ draft|tojson|forceescape }}'{% endif %}>
     <!-- STEP 1 -->
     <div data-step="1">
       <h2 class="font-display font-semibold text-lg text-navy mb-5">Job details</h2>
       <div class="grid sm:grid-cols-2 gap-4">
         <div class="sm:col-span-2">
           <label for="job-title" class="text-sm font-medium text-navy block mb-1.5">Job title</label>
-          <input id="job-title" required name="title" type="text" placeholder="e.g. Senior Frontend Developer" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
+          <input id="job-title" required {{ 'readonly' if posted }} name="title" type="text" placeholder="e.g. Senior Frontend Developer" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">
           <p class="text-xs text-rose mt-1 hidden" data-error="title">Please enter a job title.</p>
         </div>
         <div class="sm:col-span-2">
@@ -39,12 +39,13 @@
         </div>
         <div>
           <label class="text-sm font-medium text-navy block mb-1.5">Job location <span class="text-ink/40 font-normal">(any country)</span></label>
-          <div data-geo-cascade data-name="location" data-value="{{ draft.location if draft else '' }}" data-required data-input-class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5"></div>
+          {% if posted %}<input name="location" value="{{ draft.location }}" readonly aria-label="Job location" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5">
+          {% else %}<div data-geo-cascade data-name="location" data-value="{{ draft.location if draft else '' }}" data-required data-input-class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5"></div>{% endif %}
         </div>
         <div>
           <label for="job-industry" class="text-sm font-medium text-navy block mb-1.5">Industry</label>
           <select id="job-industry" name="industry" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5">
-            {% for i in industries %}<option>{{ i }}</option>{% endfor %}
+            {% for i in ([draft.industry] if posted else industries) %}<option>{{ i }}</option>{% endfor %}
           </select>
         </div>
         <div>
@@ -102,9 +103,9 @@
     <!-- STEP 3 -->
     <div data-step="3" class="hidden">
       <h2 class="font-display font-semibold text-lg text-navy mb-1">Review your job</h2>
-      <p class="text-sm text-ink/50 mb-5">Check the details below. Use Back to change anything before you {{ 'send it' if resend else 'pay' }}.</p>
+      <p class="text-sm text-ink/50 mb-5">Check the details below. Use Back to change anything before you {{ 'send it' if resend else 'save it' if posted else 'pay' }}.</p>
       <dl id="review-summary" class="grid grid-cols-[140px_1fr] gap-x-4 gap-y-2 text-sm"></dl>
-      {% if not resend %}
+      {% if not (resend or posted) %}
       {% set chosen = request.args.get('package') if request.args.get('package') in job_plans|map(attribute='id')|list else job_plan.id %}
       <div class="mt-6 space-y-3" role="radiogroup" aria-label="Job post">
       {% for p in job_plans %}
@@ -161,12 +162,12 @@
 
 <!-- Success -->
 <div class="nx-overlay" id="publish-success-overlay"></div>
-<div class="nx-modal card p-10 text-center" id="publish-success">
+<div class="nx-modal card p-10 text-center" id="publish-success" role="dialog" aria-modal="true" aria-labelledby="publish-title">
   <div class="w-14 h-14 rounded-full bg-mint-soft flex items-center justify-center mx-auto mb-4">
     <i data-lucide="check-circle-2" class="w-7 h-7" style="color:#0E7A64"></i>
   </div>
-  <h3 class="font-display font-semibold text-lg text-navy">{{ 'Your job was sent.' if resend else 'Your job is live.' }}</h3>
-  <p class="text-sm text-ink/60 mt-1.5 max-w-xs mx-auto">{{ 'JOBFLEX checks it now. You get a notice when it is online.' if resend else 'Candidates can now find and apply to your role from Find Jobs.' }}</p>
+  <h3 id="publish-title" class="font-display font-semibold text-lg text-navy">{{ 'Your job was sent.' if resend else 'Your changes are saved.' if posted else 'Your job is live.' }}</h3>
+  <p class="text-sm text-ink/60 mt-1.5 max-w-xs mx-auto">{{ 'JOBFLEX checks it now. You get a notice when it is online.' if resend else 'Job seekers see the new text from now on.' if posted else 'Candidates can now find and apply to your role from Find Jobs.' }}</p>
   <a href="/dashboard/employer" class="btn btn-primary mt-6">Go to Dashboard</a>
 </div>
 

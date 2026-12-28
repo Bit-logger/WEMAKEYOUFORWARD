@@ -2,13 +2,17 @@
 
 Addresses start with the role (/seeker/... or /employer/...), so a link in an email always opens the right login.
 """
+import json
 from functools import wraps
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, flash, redirect, render_template, request, session, url_for
 
 import auth_common
+import encryption
 import job_store
-from db import get_db
+import security
+import seeker_store
+from db import end_sessions, get_db
 from employer_auth import current_employer
 from seeker_auth import current_seeker
 
@@ -63,3 +67,42 @@ def send_password_link(role, me):
     auth_common.request_password_reset(me["email"], f"{role}.reset_password")
     flash("Check your email for a link to choose a new password.", "success")
     return redirect(url_for("account.settings", role=role))
+
+
+@bp.post(f"/{ROLES}/account/signout")
+@signed_in
+def sign_out_everywhere(role, me):
+    if not end_sessions(me["email"]):
+        flash("We couldn't sign you out everywhere. Please try again.", "error")
+        return redirect(url_for("account.settings", role=role))
+    session.clear()
+    flash("You are signed out on all devices.", "success")
+    return redirect(url_for(f"{role}.login"))
+
+
+# ------------------------------------------------------- download my data --
+DATA = {"seeker": ("applications", "saved_jobs", "saved_searches", "seeker_resumes", "seeker_cvs", "seeker_interview_plans",
+                   "company_reviews", "notifications"),
+        "employer": ("companies", "jobs", "job_orders", "notifications")}
+INTERNAL = ("password_hash", "google_sub", "storage_path", "sessions_valid_after")
+
+
+@bp.get(f"/{ROLES}/account/data")
+@signed_in
+def download_data(role, me):
+    """Everything JOBFLEX keeps about this account, as one file (Australian Privacy Principle 12)."""
+    if security.too_often(("data", role, me["id"]), 5):
+        flash("Please wait a minute before you download your data again.", "error")
+        return redirect(url_for("account.settings", role=role))
+
+    def rows(table, column, value):
+        found = get_db().table(table).select("*").eq(column, value).execute().data or []
+        return [{k: x for k, x in encryption.decrypt_row(table, r).items() if k not in INTERNAL} for r in found]
+    out = {"account": {k: x for k, x in me.items() if k not in INTERNAL}}
+    if role == "seeker":
+        out["profile"] = seeker_store.get_profile(me["id"])
+    out |= {table: rows(table, f"{role}_id", me["id"]) for table in DATA[role]}
+    if role == "seeker":
+        out["messages"] = [m for a in out["applications"] for m in rows("messages", "application_id", a["id"])]
+    return Response(json.dumps(out, ensure_ascii=False, indent=2, default=str), mimetype="application/json",
+                    headers={"Content-Disposition": "attachment; filename=jobflex-my-data.json"})

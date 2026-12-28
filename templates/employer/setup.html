@@ -43,7 +43,7 @@
     <label class="nx-label" for="phone">Contact number *</label>
     <div class="nx-phone">
       <div class="nx-select-flag">
-        <img src="https://flagcdn.com/w40/{{ values.phone_country|lower }}.png" alt="" data-flag-for="phone_country" onerror="this.style.display='none'" onload="this.style.display=''">
+        <img src="https://flagcdn.com/w40/{{ values.phone_country|lower }}.png" alt="" data-flag-for="phone_country">
         <select class="nx-input" id="phone_country" name="phone_country" data-flag-select aria-label="Country code">
           {% for c in countries %}<option value="{{ c.code }}" {% if c.code == values.phone_country %}selected{% endif %}>{{ c.name }} (+{{ c.dial }})</option>{% endfor %}
         </select>

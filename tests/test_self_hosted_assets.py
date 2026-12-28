@@ -38,7 +38,7 @@ def test_local_files_are_served(client):
 
 
 def test_public_policy_allows_only_stripe_as_other_host(client):
-    assert script_src(client.get("/")) == "script-src 'self' 'unsafe-inline' https://js.stripe.com"
+    assert re.fullmatch(r"script-src 'self' 'nonce-[\w-]{20,}' https://js.stripe.com", script_src(client.get("/")))
 
 
 @pytest.mark.parametrize("path", ["/login", "/recover", "/setup", "/no-such-page"])
@@ -52,16 +52,19 @@ def test_admin_policy_needs_a_nonce(client, path):
 
 
 def test_admin_policy_is_not_used_for_lookalike_addresses(client):
-    assert "'unsafe-inline'" in script_src(client.get(ADMIN + "x"))
+    assert "js.stripe.com" in script_src(client.get(ADMIN + "x"))
 
 
-@pytest.mark.parametrize("path", ADMIN_TEMPLATES, ids=lambda p: p.name)
-def test_admin_templates_have_no_inline_code(path):
-    """The admin policy blocks onclick="..." and plain <script> blocks: use data-... attributes and static/js instead."""
+SCRIPTS = [p for p in (TEMPLATES.parent / "static" / "js").glob("*.js") if p.name != "jobs.js"]        # jobs.js: no page uses it
+
+
+@pytest.mark.parametrize("path", [*TEMPLATES.rglob("*.html"), *SCRIPTS], ids=lambda p: f"{p.parent.name}-{p.name}")
+def test_no_page_has_inline_code(path):
+    """The policy blocks onclick="..." and plain <script> blocks: use data-... attributes and static/js instead."""
     text = path.read_text(encoding="utf-8")
     assert not re.findall(r"\son[a-z]+\s*=\s*[\"']|javascript:", text)
     for tag in re.findall(r"<script(?![^>]*\ssrc=)([^>]*)>", text):
-        assert "csp_nonce()" in tag or "application/json" in tag
+        assert "csp_nonce()" in tag or "application/json" in tag or "application/ld+json" in tag
 
 
 def test_authenticator_qr_code_stays_on_white():

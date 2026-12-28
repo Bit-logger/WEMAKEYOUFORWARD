@@ -41,7 +41,7 @@
 
 {% block scripts %}
 {% if jobs %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
   const cart = document.getElementById('cart');
   const pay = document.getElementById('cart-pay');

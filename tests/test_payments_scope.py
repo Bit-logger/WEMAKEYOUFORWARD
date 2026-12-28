@@ -94,7 +94,6 @@ class LocationScopeTests(unittest.TestCase):
 
     def tearDown(self):
         settings_store._cache.clear()
-        settings_store._local.clear()
 
     def test_australia_only(self):
         settings_store.set_location_scope("AU")
@@ -122,9 +121,9 @@ class AppSecurityTests(unittest.TestCase):
         cls.app = app_module.app
         cls.c = cls.app.test_client()
 
-    def test_csp_allows_inline_ui_and_stripe_only(self):
+    def test_csp_allows_only_stripe_and_no_inline_code(self):
         csp = self.c.get("/").headers["Content-Security-Policy"]
-        self.assertIn("'unsafe-inline'", csp)
+        self.assertNotIn("'unsafe-inline'", csp.split("script-src")[1].split(";")[0])
         self.assertIn("form-action 'self' https://checkout.stripe.com", csp)
         self.assertIn("object-src 'none'", csp)
 

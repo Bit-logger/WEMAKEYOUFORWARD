@@ -331,7 +331,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
   // "Add another" for education / experience: show the first empty row, reveal more on demand.
   document.querySelectorAll('[data-repeat-form]').forEach((form) => {
     const rows = [...form.querySelectorAll('[data-repeat-row]')];

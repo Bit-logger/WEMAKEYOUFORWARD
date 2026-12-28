@@ -1,4 +1,6 @@
 import click
+import csv
+import io
 import os
 import secrets
 import time
@@ -42,6 +44,7 @@ import salary_guide
 import admin_auth
 import admin_manage
 import admin_routes
+import admin_store
 import monitoring
 import runtime_config
 import services
@@ -66,8 +69,8 @@ app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
-    # Set SESSION_COOKIE_SECURE=1 on any https deployment (render.yaml does this).
-    SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
+    # Always on in production. SESSION_COOKIE_SECURE=1 or 0 decides for any other server.
+    SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1" or admin_store.is_production(),
     PERMANENT_SESSION_LIFETIME=timedelta(days=7),
     MAX_CONTENT_LENGTH=16 * 1024 * 1024,
     # Browsers may reuse CSS/JS/images for an hour instead of re-downloading them on every page.
@@ -398,7 +401,7 @@ def company_jobs(slug):
     shown, me = reviews.published(slug), current_seeker()
     may_review = bool(me and shown is not None and reviews.applied_company(me["id"], slug))
     if not company and (shown or may_review):           # nothing open right now, but its reviews stay
-        company = next(iter(_companies(j for j in data.all_jobs() if j["status"] == job_store.EXPIRED
+        company = next(iter(_companies(j for j in data.all_jobs() if j["over"]
                                        and _slug(j["company"]) == slug)), None)
     if not company:
         return render_template("404.html"), 404
@@ -488,8 +491,8 @@ def job_details(job_id):
     has_applied = bool(me and job_id in store.applied_job_ids(me["id"]))
     # A job that is not live is only for the employer who owns it. People who saved it or applied to it keep seeing
     # it after it has ended.
-    ended = job["status"] == job_store.EXPIRED and (is_saved or has_applied)
-    if job["status"] == job_store.EXPIRED and not (is_owner or ended):
+    ended = job["over"] and (is_saved or has_applied)
+    if job["over"] and not (is_owner or ended):
         similar = [j for j in data.live_jobs() if j["industry"] == job["industry"]][:3]
         return render_template("job_ended.html", similar=similar, salary_label=data.salary_label), 410
     if job["status"] != "Approved" and not (is_owner or ended):
@@ -507,6 +510,7 @@ def job_details(job_id):
     return render_template("job_details.html", job=job, is_saved=is_saved, has_applied=has_applied,
                            similar=similar, profile_percent=percent, cv=cv, salary_label=data.salary_label,
                            closes=store.format_date(job["closing_date"]),
+                           google_job=api.job_posting(job) if job["status"] == "Approved" and not job["is_demo"] else None,
                            rating=reviews.summary(reviews.published(_slug(job["company"]))),
                            report_reasons=seeker_portal.REPORT_REASONS)
 
@@ -562,16 +566,19 @@ def employer_dashboard():
 @app.route("/post-job")
 @company_email_required
 def post_job():
-    draft, resend = None, False
-    if request.args.get("job"):                 # edit a draft that is not paid for yet, or an ad an admin rejected
+    draft, resend, posted = None, False, False
+    if request.args.get("job"):                 # edit a draft, a posted ad, or an ad an admin rejected
         draft = job_store.own_editable(current_employer(), request.args["job"])
         if not draft:
             return render_template("404.html"), 404
         resend = draft["status"] == "Rejected" and job_store.is_paid(draft)
+        posted = draft["status"] in job_store.POSTED
         first, last = (d.isoformat() for d in excel_service.closing_limits())
-        if resend and not first <= draft["closing_date"] <= min(last, au_time.day(draft["live_until"])):
+        if posted and draft["live_until"]:
+            last = max(first, min(last, au_time.day(draft["live_until"])))
+        if (resend or posted) and not first <= draft["closing_date"] <= min(last, au_time.day(draft["live_until"]) or last):
             draft["closing_date"] = ""          # the paid days decide
-    return render_template("post_job.html", draft=draft and job_store.form_values(draft), resend=resend, industries=data.INDUSTRIES, job_types=data.JOB_TYPES,
+    return render_template("post_job.html", draft=draft and job_store.form_values(draft), resend=resend, posted=posted, industries=data.INDUSTRIES, job_types=data.JOB_TYPES,
                             work_modes=data.WORK_MODES, experience_levels=data.EXPERIENCE_LEVELS,
                             locations=data.LOCATIONS, closing_limits=excel_service.closing_limits(),
                             max_questions=questions.MAX_QUESTIONS)
@@ -588,6 +595,8 @@ def employer_candidates():
 @employer_required
 def api_employer_candidates():
     """Search job seekers in any country by keyword/skill and location (country, state, district, city)."""
+    if security.too_often(("candidates", current_employer()["id"]), 60):         # nobody may copy the whole list
+        return jsonify({"ok": False, "error": "Too many searches. Please wait a minute."}), 429
     keyword = v.clean_text(request.args.get("q"), 100)
     location = v.clean_text(request.args.get("location"), 160)
     try:
@@ -657,6 +666,25 @@ def applicants():
                            only_job=job if mine else None)
 
 
+@app.get("/applicants/export.csv")
+@employer_required
+def export_applicants():
+    """The applicants as a table for Excel: of all jobs, or of the one in ?job=."""
+    wanted = request.args.get("job", "")
+    rows = [c for c in data.candidates_for_employer(current_employer()) if wanted in ("", str(c["job_id"]))]
+    out = io.StringIO()
+    table = csv.writer(out)
+    table.writerow(["Name", "Email", "Job", "Stage", "Applied", "Location", "Skills", "Cover note", "Answers", "Interview (UTC)", "Feedback"])
+    for c in rows:
+        cells = [c["name"], c["email"], c["job_title"], "Not selected" if c["stage"] == "Rejected" else c["stage"], c["applied_date"],
+                 c["location"], ", ".join(c["skills"]), c["cover_note"], "\n".join(f"{a['q']} {a['a']}" for a in c["answers"]),
+                 c["interview_at"][:16].replace("T", " "), c["feedback"]]
+        # Excel would run a cell that starts like a formula; these texts are written by strangers.
+        table.writerow(["'" + x if x[:1] in ("=", "+", "-", "@", "\t", "\r") else x for x in map(str, cells)])
+    return app.response_class("\ufeff" + out.getvalue(), mimetype="text/csv", headers={
+        "Content-Disposition": "attachment; filename=applicants.csv", "Cache-Control": "no-store"})
+
+
 # --- Admin dashboard (sign-in lives in admin_routes.py: passkey + mandatory TOTP) ----------
 @app.route(f"/{ADMIN_PATH}")
 def admin():
@@ -674,12 +702,9 @@ def admin():
     seekers = []
     employers = []
     if can("users.manage"):                 # personal data is only loaded for admins allowed to manage users
-        try:
-            seekers = db.get_db().table("seekers").select("id, email, full_name, created_at").order("created_at", desc=True).limit(20).execute().data or []
-            seekers = [encryption.decrypt_row("seekers", r) for r in seekers]
-            employers = db.get_db().table("employers").select("id, email, created_at, companies(name, registered_name)").order("created_at", desc=True).limit(100).execute().data or []
-        except Exception:
-            pass
+        seekers = db.get_db().table("seekers").select("id, email, full_name, created_at").order("created_at", desc=True).limit(20).execute().data or []
+        seekers = [encryption.decrypt_row("seekers", r) for r in seekers]
+        employers = db.get_db().table("employers").select("id, email, created_at, companies(name, registered_name)").order("created_at", desc=True).limit(100).execute().data or []
     return render_template("admin.html", stats=stats, live_jobs=live_jobs,
                             pending_jobs=pending_jobs, rejected_jobs=rejected_jobs,
                             all_jobs=(pending_jobs + [j for j in every_job if j["status"] != "Pending"])[:ADMIN_JOBS_SHOWN],
@@ -700,7 +725,7 @@ def api_admin_location_scope():
     admin_auth.require_admin()
     payments.guard_json()
     ok, msg = settings_store.set_location_scope((request.get_json(silent=True) or {}).get("scope"))
-    return jsonify({"ok": ok, "message": msg, "scope": settings_store.location_scope()}), 200 if ok else 400
+    return jsonify({"ok": ok, "message" if ok else "error": msg, "scope": settings_store.location_scope()}), 200 if ok else 400
 
 
 @app.errorhandler(HTTPException)
@@ -808,6 +833,8 @@ def api_post_job():
     row, error = _draft(payload, job)
     if error:
         return error
+    if full := job_store.cart_full(current_employer()):
+        return jsonify({"ok": False, "error": full}), 409
     return jsonify({"ok": True, "job_id": job_store.create_job(row)}), 201
 
 
@@ -826,12 +853,14 @@ def _draft(payload, job):
 @app.put("/api/employer/jobs/<int:job_id>")
 @company_email_required
 def api_edit_draft(job_id):
-    """Change a draft, or correct a rejected ad and send it to the admin again. An ad that is online can't be changed."""
+    """Change a draft or a posted ad (its title, place and industry stay), or correct a rejected ad and send it again."""
     payments.guard_json()
     before = job_store.own_editable(current_employer(), job_id)
     if not before:
         return jsonify({"ok": False, "error": "Draft not found."}), 404
     payload = request.get_json(silent=True) or {}
+    if before["status"] in job_store.POSTED:
+        payload = {**payload, **{k: before[k] for k in ("title", "location", "industry")}}
     job, issues = excel_service.normalize_job(payload)
     if issues:
         return jsonify({"ok": False, "error": " ".join(issues), "issues": issues}), 400
@@ -844,6 +873,22 @@ def api_edit_draft(job_id):
     if not status:
         return jsonify({"ok": False, "error": "This job is no longer a draft."}), 409
     return jsonify({"ok": True, "job_id": job_id, "status": status})
+
+
+@app.post("/api/employer/jobs/<int:job_id>/status")
+@employer_required
+def api_open_or_close_job(job_id):
+    """{"open": false}: the job is filled, take the ad offline. {"open": true}: show it again while paid time is left."""
+    is_open = (request.get_json(silent=True) or {}).get("open")
+    if not isinstance(is_open, bool):
+        return jsonify({"ok": False, "error": "Say whether the job is open: true or false."}), 400
+    changed = job_store.set_open(current_employer(), job_id, is_open)
+    if changed is None:
+        return jsonify({"ok": False, "error": "Job not found."}), 404
+    if not changed:
+        return jsonify({"ok": False, "error": "This job can't be opened again: its paid time is over, or JOBFLEX stopped it."
+                        if is_open else "This job is not online."}), 409
+    return jsonify({"ok": True})
 
 
 @app.post("/api/checkout")
@@ -1214,7 +1259,6 @@ def _cli_request_context():
 @app.cli.command("admin-status")
 def admin_status_command():
     """Check the admin authentication configuration (store, key, WebAuthn) and whether setup is closed."""
-    import admin_store
     with _cli_request_context():
         click.echo(f"Admin store backend : {admin_store.backend_name()}  (production={admin_store.is_production()})")
         problems = admin_auth.config_problems()

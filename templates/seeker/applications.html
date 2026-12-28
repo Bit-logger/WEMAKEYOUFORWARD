@@ -10,5 +10,5 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/applications-reference.js') }}"></script>
-<script>document.addEventListener('DOMContentLoaded', function () { if (window.lucide) window.lucide.createIcons(); });</script>
+<script nonce="{{ csp_nonce() }}">document.addEventListener('DOMContentLoaded', function () { if (window.lucide) window.lucide.createIcons(); });</script>
 {% endblock %}

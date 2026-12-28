@@ -11,6 +11,7 @@
       <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">Applicant management</h1>
       <p class="text-sm text-cream/50 mt-1">{% if only_job %}Applicants for <strong class="text-cream">{{ only_job.title }}</strong>. <a class="nx-link" href="{{ url_for('applicants') }}">Show all jobs</a>{% else %}Applicants see each change you make here and get an email about it.{% endif %}</p>
     </div>
+    {% if candidates %}<a class="btn btn-outline btn-sm ml-auto shrink-0" href="{{ url_for('export_applicants', job=only_job.id if only_job else None) }}"><i data-lucide="download" class="w-4 h-4"></i>Excel list</a>{% endif %}
   </div>
 
   <div class="flex gap-5 overflow-x-auto pb-4 scrollbar-thin -mx-5 px-5 md:mx-0 md:px-0" id="pipeline-board">
@@ -67,17 +68,17 @@
 </div>
 
 <!-- Profile -->
-<div class="nx-overlay" id="profile-modal-overlay" onclick="closeModal('profile-modal')"></div>
+<div class="nx-overlay" id="profile-modal-overlay" data-close-modal="profile-modal"></div>
 <div class="nx-modal card p-6" id="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title">
   <div class="flex items-center justify-between mb-4">
     <h3 id="profile-title" class="font-display font-semibold text-lg text-navy">Candidate profile</h3>
-    <button type="button" onclick="closeModal('profile-modal')" class="btn btn-ghost btn-sm !px-2" aria-label="Close"><i data-lucide="x" class="w-5 h-5"></i></button>
+    <button type="button" data-close-modal="profile-modal" class="btn btn-ghost btn-sm !px-2" aria-label="Close"><i data-lucide="x" class="w-5 h-5"></i></button>
   </div>
   <div id="profile-modal-body" class="text-sm text-ink/70"></div>
 </div>
 
 <!-- Interview -->
-<div class="nx-overlay" id="interview-modal-overlay" onclick="cancelMove('interview-modal')"></div>
+<div class="nx-overlay" id="interview-modal-overlay" data-cancel-move="interview-modal"></div>
 <div class="nx-modal card p-6" id="interview-modal" role="dialog" aria-modal="true" aria-labelledby="interview-title">
   <form id="interview-form" class="space-y-4">
     <h3 id="interview-title" class="font-display font-semibold text-lg text-navy">Invite <span data-person></span> to an interview</h3>
@@ -91,14 +92,14 @@
       <textarea id="interview-details" rows="4" maxlength="1000" placeholder="Address or video link, who they will meet, what to bring" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5"></textarea>
     </div>
     <div class="flex justify-end gap-2">
-      <button type="button" class="btn btn-outline" onclick="cancelMove('interview-modal')">Cancel</button>
+      <button type="button" class="btn btn-outline" data-cancel-move="interview-modal">Cancel</button>
       <button type="submit" class="btn btn-accent">Save and tell the applicant</button>
     </div>
   </form>
 </div>
 
 <!-- Not selected -->
-<div class="nx-overlay" id="reject-modal-overlay" onclick="cancelMove('reject-modal')"></div>
+<div class="nx-overlay" id="reject-modal-overlay" data-cancel-move="reject-modal"></div>
 <div class="nx-modal card p-6" id="reject-modal" role="dialog" aria-modal="true" aria-labelledby="reject-title">
   <form id="reject-form" class="space-y-4">
     <h3 id="reject-title" class="font-display font-semibold text-lg text-navy">Do not continue with <span data-person></span>?</h3>
@@ -107,7 +108,7 @@
       <textarea id="reject-feedback" rows="4" maxlength="1000" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5"></textarea>
     </div>
     <div class="flex justify-end gap-2">
-      <button type="button" class="btn btn-outline" onclick="cancelMove('reject-modal')">Cancel</button>
+      <button type="button" class="btn btn-outline" data-cancel-move="reject-modal">Cancel</button>
       <button type="submit" class="btn btn-primary">Save and tell the applicant</button>
     </div>
   </form>

@@ -39,13 +39,16 @@ def csrf_failed():
 
 def csrf_bounce(fallback_endpoint):
     flash("Your session expired. Please try again.", "error")
-    return redirect(request.referrer or url_for(fallback_endpoint))
+    came_from = urllib.parse.urlsplit(request.referrer or "")
+    back = request.referrer if came_from.netloc == request.host else None       # never to another website
+    return redirect(back or url_for(fallback_endpoint))
 
 
 # -------------------------------------------------------------- redirects --
 def safe_next(target):
     """Only allow same-site relative redirects (blocks open-redirect attacks)."""
-    if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
+    if target and target.startswith("/") and not target.startswith("//") and "\\" not in target \
+            and not any(ord(c) < 32 for c in target):           # browsers drop a tab or line break: "/<tab>/evil.com"
         return target
     return None
 

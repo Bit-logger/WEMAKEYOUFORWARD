@@ -87,7 +87,6 @@
 <div class="hidden lg:block absolute inset-0 pointer-events-none" aria-hidden="{{ 'false' if alt else 'true' }}">
   <img src="{{ url_for('static', filename='images/' ~ name ~ '.svg') }}" alt="{{ alt }}"
        data-fallback="{{ url_for('static', filename='images/' ~ name ~ '.webp') }}"
-       onerror="this.onerror=null;this.src=this.getAttribute('data-fallback');"
        class="w-full h-full object-cover object-right-bottom select-none" width="1600" height="600" loading="eager" decoding="async" draggable="false">
 </div>
 {% endmacro %}
@@ -96,7 +95,6 @@
 <div class="lg:hidden -mx-6 sm:-mx-8 mt-5 overflow-hidden pointer-events-none" style="aspect-ratio:800/520">
   <img src="{{ url_for('static', filename='images/' ~ name ~ '-mobile.svg') }}" alt="{{ alt }}"
        data-fallback="{{ url_for('static', filename='images/' ~ name ~ '-mobile.webp') }}"
-       onerror="this.onerror=null;this.src=this.getAttribute('data-fallback');"
        class="w-full h-full object-cover select-none" width="800" height="520" loading="eager" decoding="async" draggable="false">
 </div>
 {% endmacro %}

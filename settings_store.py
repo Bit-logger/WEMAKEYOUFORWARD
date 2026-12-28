@@ -13,7 +13,7 @@ import os
 import threading
 import time
 
-from db import get_db
+from db import get_db, schema_missing
 
 log = logging.getLogger(__name__)
 
@@ -22,7 +22,6 @@ DEFAULT_COUNTRY = "AU"
 _TTL = 30                                   # seconds; keeps every worker in sync within half a minute
 _lock = threading.Lock()
 _cache = {}                                 # key -> (value, fetched_at)
-_local = {}                                 # fallback when the table does not exist yet
 
 
 def _default_scope():
@@ -41,9 +40,9 @@ def get(key, default=None):
         rows = get_db().table("app_settings").select("value").eq("key", key).limit(1).execute().data or []
         if rows:
             value = rows[0].get("value")
-    except Exception as exc:                # DB not configured / migration 005 not run yet
+    except Exception as exc:                # database down, or migration 005 not run yet: the last known value
         log.debug("app_settings read failed (%s)", exc)
-        value = _local.get(key)
+        value = hit[0] if hit else None
     if value is None:
         value = default
     with _lock:
@@ -52,17 +51,16 @@ def get(key, default=None):
 
 
 def set(key, value):
-    """Returns (ok, message). Falls back to process memory if the table is missing (single-worker only)."""
-    with _lock:
-        _cache[key] = (value, time.time())
-        _local[key] = value
+    """Returns (ok, message). "Saved" is only said when it is in the database; an outage is raised."""
     try:
         get_db().table("app_settings").upsert({"key": key, "value": value}, on_conflict="key").execute()
-        return True, "Saved."
     except Exception as exc:
-        log.warning("app_settings write failed (%s) - kept in memory only", exc)
-        return True, ("Saved for this server process only. Run supabase/migration_005_stripe_and_settings.sql "
-                      "so the setting survives restarts.")
+        if not schema_missing(exc):
+            raise
+        return False, "Not saved. Run supabase/migration_005_stripe_and_settings.sql first."
+    with _lock:
+        _cache[key] = (value, time.time())
+    return True, "Saved."
 
 
 def claim(key):

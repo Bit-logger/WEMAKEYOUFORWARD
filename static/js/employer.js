@@ -23,8 +23,8 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
   if (!form) return;
 
   let currentStep = 1;
-  const resend = 'resend' in form.dataset;      // a paid job that was rejected: correct it and send it again, no payment
-  const totalSteps = resend ? 3 : 4;
+  const paid = form.dataset.paid;               // a job that was paid for already: the text of its last button, no payment
+  const totalSteps = paid ? 3 : 4;
 
   const backBtn = document.getElementById('wizard-back');
   const nextBtn = document.getElementById('wizard-next');
@@ -113,7 +113,7 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
     backBtn.classList.toggle('invisible', step === 1);
     nextBtn.classList.toggle('hidden', step === totalSteps);
     submitBtn.classList.toggle('hidden', step !== totalSteps);
-    draftBtn.classList.toggle('hidden', resend || step < 3);
+    draftBtn.classList.toggle('hidden', Boolean(paid) || step < 3);
     if (step === 3) fillReview();
     updateStepper();
   }
@@ -122,7 +122,7 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
   function chosenPlan() { return form.querySelector('input[name=package]:checked'); }
   function selectedPackage() { return chosenPlan() ? chosenPlan().value : null; }
   function submitLabel() {
-    if (resend) return 'Send again';
+    if (paid) return paid;
     return submitBtn.dataset.stripe && chosenPlan() ? `Pay A$${chosenPlan().dataset.price} & Publish` : 'Publish Job';
   }
   function showPrice() {
@@ -141,7 +141,7 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
     const rows = [
       ['Job title', fd.get('title')], ['Location', fd.get('location')], ['Industry', fd.get('industry')],
       ['Employment type', fd.get('type')], ['Work mode', fd.get('mode')], ['Experience', fd.get('experience')],
-      ['Salary', salary], ['Closing date', fd.get('closing_date') || (resend ? 'After the days you paid for' : '30 days after payment')], ['Key skills', fd.get('skills')],
+      ['Salary', salary], ['Closing date', fd.get('closing_date') || (paid ? 'After the days you paid for' : '30 days after payment')], ['Key skills', fd.get('skills')],
       ['Description', fd.get('description')], ['Responsibilities', fd.get('responsibilities')],
       ['Requirements', fd.get('requirements')], ['Benefits', fd.get('benefits')],
       ['Questions', JSON.parse(fd.get('questions') || '[]').map((q) => q.text + (q.kind === 'yesno' && q.want ? ` (you hope for: ${q.want})` : '')).join('\n')],
@@ -182,7 +182,7 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
 
   nextBtn.addEventListener('click', async () => {
     if (!validateStep(currentStep)) return;
-    if (currentStep === 2 && !resend) {                    // everything is filled in: keep it in the cart until it is paid for
+    if (currentStep === 2 && !paid) {                    // everything is filled in: keep it in the cart until it is paid for
       nextBtn.disabled = true;
       try {
         await saveDraft();
@@ -213,10 +213,10 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
 
   submitBtn.addEventListener('click', async () => {
     submitBtn.disabled = draftBtn.disabled = true;
-    submitBtn.textContent = resend ? 'Sending…' : 'Publishing…';
+    submitBtn.textContent = paid ? 'Saving…' : 'Publishing…';
     try {
       await saveDraft();
-      if (!resend && await window.jobflexPayAndPublish(selectedPackage(), jobId) === 'redirect') return;   // off to Stripe
+      if (!paid && await window.jobflexPayAndPublish(selectedPackage(), jobId) === 'redirect') return;   // off to Stripe
     } catch (e) {
       submitBtn.disabled = draftBtn.disabled = false;
       submitBtn.textContent = submitLabel();

@@ -1,6 +1,7 @@
-# JOBFLEX — Client Demo
+# JOBFLEX
 
-A Flask/Jinja and vanilla-JavaScript JOBFLEX employment marketplace. Existing frontend templates and assets are preserved. Account/profile persistence uses Supabase; prototype job listings and some marketplace analytics remain in-memory demo data.
+A job marketplace: Flask, Jinja templates and plain JavaScript. Accounts, jobs, applications, messages, alerts, reviews,
+payments and settings are stored in Supabase. Employers pay per job ad through Stripe Checkout; it is free for job seekers.
 
 ## Run it
 
@@ -53,8 +54,10 @@ Environment variables: copy `.env.example`; every setting is explained in [docs/
 Run the tests (no keys or database needed, they use an offline copy): `pip install -r requirements-dev.txt`, then
 `python -m pytest tests`
 
-Accounts, jobs, applications, messages, alerts and payments are stored in Supabase. Run the files in `supabase/` in number
-order, up to `migration_013_order_payment.sql`.
+## Database
+
+New database: run `supabase/schema.sql` in the Supabase SQL Editor, then the `migration_...` files in number order, up to
+`migration_013_order_payment.sql` (there are two files with number 008: run both). Every file can be run again safely.
 
 ## Job seeker accounts (real authentication)
 
@@ -71,7 +74,7 @@ Job seekers have the same production-style auth as employers, using the same loo
 | `/seeker/matches` | All matches (JOBFLEX is free for job seekers) |
 | `/seeker/alerts` | Saved searches and job alerts |
 | `/seeker/messages` · `/seeker/notifications` | Messages with employers · the bell |
-| `/seeker/interview` | Interview Practice |
+| `/seeker/interview-practice` | Interview Practice |
 | `/seeker/account` | Emails, password, delete account |
 
 How it works
@@ -79,97 +82,38 @@ How it works
 - **Matching engine** (`matching.py`) scores each live job 0-99 from skills (60), role/title fit (25),
   location (7), work mode (4) and job type (4), using the profile *and* resume text. Every
   seeker sees all matches from 40%.
-- **Applying** stores the application per user and also adds the person to the employer's applicant
-  board as "New" (in-memory, like the jobs).
-
-`flask --app app seed-demo` now creates both demo accounts (employer + `jordan@jobflex-demo.com.au`).
+- **Applying** stores one application in the database; the employer sees it as "New" on the applicants board.
 
 Google sign-in: add **both** redirect URIs in Google Cloud:
 `https://<your-domain>/employer/google/callback` and `https://<your-domain>/seeker/google/callback`.
 
-## Demo mode
+## Demo mode (testing only)
 
-Use the "Demo mode" control in the bottom-left corner to switch between **Visitor**,
-**Admin** view (simulated). **Employer** and **Job Seeker** now require a real login.
+Demo mode allows skipping the login, switching roles, sample jobs and publishing without payment. It is on when you run the
+site on your own computer and off in production. `JOBFLEX_DEMO_MODE=1` or `0` forces it on or off: never set `1` on the live site.
 
-## Suggested walkthrough
+## Main files
 
-1. **Visitor** — Landing page → Find Jobs → filter/sort → open a Job Details page → Apply Now.
-2. **Job Seeker** — Dashboard shows the application pipeline, saved jobs and recommended roles.
-3. **Employer** — Dashboard → Post a Job (4-step wizard) → choose a package → simulated
-   payment → job goes live → Applicants board to move candidates through the hiring pipeline.
-4. **Admin** — Marketplace metrics, job moderation queue (Approve / Reject / Review / Suspend)
-   and platform reports.
+| File | What it does |
+|---|---|
+| `app.py` | Public pages, employer pages and their API, error pages, security headers |
+| `api.py` | JSON API used by the website and Postman |
+| `seeker_auth.py`, `employer_auth.py`, `auth_common.py`, `login_throttle.py` | Sign-up, sign-in, password reset, login lockout |
+| `seeker_portal.py`, `seeker_store.py`, `profile_store.py`, `cv_files.py` | Job seeker pages, their data, CV files |
+| `job_store.py`, `excel_service.py`, `questions.py` | Jobs, applicants, bulk upload, screening questions |
+| `payments.py`, `price_plans.py`, `billing.py` | Stripe Checkout and webhook, prices, invoices |
+| `inbox.py`, `job_alerts.py` | Messages, notifications, job alerts |
+| `matching.py`, `insights.py`, `salary_guide.py`, `reviews.py` | Job matches, dashboard tips, salary guide, company reviews |
+| `resume_builder.py`, `groq_service.py`, `role_skills.py`, `chatbot.py` | Resume, interview practice and chat (AI: `GROQ_API_KEY`; without it, basic answers that are labelled) |
+| `admin_auth.py`, `admin_routes.py`, `admin_manage.py`, `admin_records.py`, `admin_store.py` | Admin sign-in (passkey and code) and admin pages: [ADMIN_AUTH.md](docs/ADMIN_AUTH.md), [ADMIN_CONTROL.md](docs/ADMIN_CONTROL.md) |
+| `db.py`, `encryption.py`, `settings_store.py` | Database connection, encryption of personal data, settings |
+| `runtime_config.py`, `security.py`, `client_ip.py`, `monitoring.py` | Start-up checks, headers and rate limits, visitor address, logs |
+| `data.py` | Fixed lists, and sample jobs for demo mode |
+| `gunicorn.conf.py`, `.github/workflows/ci-deploy.yml` | Web server, tests and deployment |
 
-## Notes for engineering handoff
+## Libraries
 
-- Data is stored in Supabase. `job_store.py` and `seeker_store.py` read and write it; `data.py` holds fixed lists and the
-  sample jobs for local use.
-- Changes such as saving a job, applying or moving an applicant go through small JSON endpoints (`/api/...`).
-- Payments use Stripe Checkout. AI features need `GROQ_API_KEY`; without it, basic built-in results are shown and labelled.
+`requirements.txt` names the libraries, `constraints.txt` the exact versions that were tested. After changing one, run all
+tests, then renew the versions in `constraints.txt`. The website runs on Python 3.12.
 
-## Structure
-
-```
-nexora/
-├── app.py                  Flask routes + mock-state API endpoints
-├── employer_auth.py        Employer register/login/setup/reset/Google (blueprint)
-├── seeker_auth.py          Seeker register/login/reset/Google (blueprint)
-├── seeker_portal.py        Profile, applications, resume, matches + JSON APIs
-├── seeker_store.py         Seeker data access, profile completion, resume status
-├── matching.py             Job Matching Engine (pure functions)
-├── auth_common.py          Shared CSRF / rate-limit / reset-token / Google helpers
-├── db.py, validators.py    SQLite layer; ABN/phone/password/email validation
-├── cv_files.py             CV checks and private storage (Supabase Storage)
-├── login_throttle.py       Login lockout shared by all servers
-├── client_ip.py            Real visitor address behind Cloudflare and Azure
-├── runtime_config.py       Refuses an unsafe production start
-├── monitoring.py           Application Insights without personal data
-├── gunicorn.conf.py        Web server settings
-├── .github/workflows/      Tests, security checks, Azure deployment (off until switched on)
-├── tests/                  Automated tests (offline)
-├── data.py                 Mock data (jobs, candidates, seeker/employer/admin state)
-├── templates/               Jinja templates (one per screen) + base.html layout
-└── static/
-    ├── css/custom.css       JOBFLEX design tokens & shared component styles
-    └── js/                  app.js (shared) + per-screen interaction scripts
-```
-
-
-## Run locally in VS Code (Windows Command Prompt)
-
-1. Open the `nexora` folder in VS Code.
-2. Open **Terminal → New Terminal**, and select **Command Prompt**.
-3. Run:
-
-```cmd
-python -m venv venv
-venv\Scripts\activate.bat
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python app.py
-```
-
-4. Open the local URL printed in the terminal (commonly `http://127.0.0.1:5000`).
-
-Job seekers can register or log in at `/seeker/register` and `/seeker/login`. Successful registration/login redirects to `/dashboard/seeker`. The seeker dashboard includes profile completion, resume status, application overview, recommended jobs, quick links, recent applications, and saved jobs.
-
-## Supabase-only database setup
-
-This version no longer creates or uses a local SQLite `.db` file. Persistent account, company, seeker profile, resume, application and saved-job records are stored in Supabase through the Flask server.
-
-1. Copy `.env.example` to `.env` and fill in `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and a strong `SECRET_KEY`.
-2. In Supabase Dashboard, open **SQL Editor**, create a query, paste `supabase/schema.sql`, and run it.
-3. Install dependencies: `pip install -r requirements.txt`.
-4. Start the server with `python app.py` (or `flask --app app run` after environment setup).
-
-The server-side Supabase client uses `SUPABASE_SERVICE_ROLE_KEY` (or a compatible server-side secret key) and must never be bundled into frontend JavaScript. `SUPABASE_ANON_KEY` is retained for public-client integrations but is not used by this server-side data layer. The job catalog and demonstration listings in `data.py` are still prototype seed data held in memory; account-related persistence is Supabase-backed. Move those listings to Supabase tables before treating job posting/catalog data as persistent production data.
-
-
-## Supabase Auth role behavior
-
-- Job seekers can register and log in with Supabase Auth email/password. If email confirmation is enabled, confirm the email before logging in.
-- Employer self-registration is intentionally disabled. Visiting `/employer/register` redirects to employer login with a message to contact the JOBFLEX administrator.
-- To enable an employer, create/invite the user in Supabase Dashboard -> Authentication -> Users, then insert a matching email into `public.employers` using the SQL notes at the end of `supabase/schema.sql`. The login is accepted only if both Supabase Auth succeeds and the email has an employer row.
-- Password-reset requests are sent through Supabase Auth. The email link opens `/seeker/reset` or `/employer/reset`; add both addresses to Supabase -> Authentication -> URL Configuration -> Redirect URLs.
-- Set `SUPABASE_URL`, `SUPABASE_ANON_KEY` (or publishable key supported by your installed Supabase client), and the server-only `SUPABASE_SERVICE_ROLE_KEY` in `.env`. Never expose the service-role/secret key to the browser.
+The secret Supabase key (`SUPABASE_SERVICE_ROLE_KEY`) is used on the server only. Never put it in JavaScript or in Git.

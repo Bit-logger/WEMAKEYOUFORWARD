@@ -17,7 +17,7 @@ class GeoApiTests(unittest.TestCase):
     def setUp(self):
         settings_store._cache.clear()
         settings_store.set_location_scope("WORLD")       # these tests cover the worldwide data set
-        self.addCleanup(lambda: (settings_store._cache.clear(), settings_store._local.clear()))
+        self.addCleanup(settings_store._cache.clear)
         app = Flask(__name__)
         app.register_blueprint(geo.bp)
         self.c = app.test_client()

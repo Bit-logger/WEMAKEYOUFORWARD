@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, jsonify, request
 
 import job_store
+import security
 import seeker_store
 import validators as v
 from db import already_exists, company_key, get_db, schema_missing
@@ -148,6 +149,8 @@ def api_report(review_id):
     rows = _table().select("id,company").eq("id", review_id).eq("status", PUBLISHED).limit(1).execute().data
     if not rows:
         return _refused("This review is no longer shown.", 404)
+    if security.too_often(("report", bool(current_seeker()), (current_seeker() or current_employer())["id"]), 10):
+        return jsonify({"ok": False, "error": "Too many reports. Please wait a minute."}), 429
     reports, target = get_db().table("admin_reports"), f"Review no. {review_id} — {rows[0]['company']}"
     if not reports.select("id").eq("target", target).eq("status", "Open").limit(1).execute().data:
         get_db().table("admin_reports").insert({"type": "Company review", "reason": reason, "target": target}).execute()

@@ -8,7 +8,7 @@ from flask import g, has_request_context
 import cv_files
 import encryption as enc
 import profile_store
-from db import Unavailable, already_exists, delete_login, get_db, service_down
+from db import Unavailable, already_exists, delete_login, get_db, schema_missing, service_down
 
 log = logging.getLogger(__name__)
 
@@ -95,11 +95,9 @@ def seeker_display(row):
 def delete_seeker_account(seeker_id):
     try:
         cv_files.delete(seeker_id)          # first: if the file cannot be removed, nothing else is
-        db = get_db()
         email = (_one("seekers", id=seeker_id) or {}).get("email")
-        for table in ("saved_jobs", "applications", "seeker_resumes", "seeker_profiles"):
-            db.table(table).delete().eq("seeker_id", seeker_id).execute()
-        db.table("seekers").delete().eq("id", seeker_id).execute()
+        # The profile, resume, applications and everything else go with it, all or nothing (ON DELETE CASCADE).
+        get_db().table("seekers").delete().eq("id", seeker_id).execute()
         delete_login(email)
         return True
     except Exception as exc:
@@ -109,11 +107,7 @@ def delete_seeker_account(seeker_id):
 
 # ------------------------------------------------------------- profile --
 def get_profile(seeker_id):
-    try:
-        row = profile_store.load([seeker_id]).get(seeker_id)
-    except Exception as exc:
-        log.warning("get_profile db error for %s: %s", seeker_id, exc)
-        row = None
+    row = profile_store.load([seeker_id]).get(seeker_id)       # an error must not look like an empty profile
     profile = {**profile_store.empty(seeker_id), **(row or {})}
     profile["no_experience"] = bool(profile.get("no_experience"))
     profile["visible_to_employers"] = is_visible(profile)
@@ -185,30 +179,21 @@ def reset_resume(seeker_id):
 
 
 # ------------------------------------------------------ interview plan --
-# Stored in the database so it is the same on every server. Until migration_007 has been run it is kept in this
-# process's memory, as before.
-_plan_memory = {}
-
-
+# Only in the database (migration_007), so it is the same on every server and never lost at a restart.
 def get_interview_plan(seeker_id):
     try:
         rows = get_db().table("seeker_interview_plans").select("plan").eq("seeker_id", seeker_id).limit(1) \
             .execute().data or []
         return rows[0]["plan"] if rows else None
     except Exception as exc:
-        log.info("Interview plan table not available (%s)", type(exc).__name__)
-        return _plan_memory.get(seeker_id)
+        if not schema_missing(exc):
+            raise
+        return None
 
 
 def save_interview_plan(seeker_id, plan):
-    try:
-        get_db().table("seeker_interview_plans").upsert(
-            {"seeker_id": seeker_id, "plan": plan, "updated_at": _now()}, on_conflict="seeker_id").execute()
-    except Exception as exc:
-        log.info("Interview plan table not available (%s)", type(exc).__name__)
-        if len(_plan_memory) > 1000:
-            _plan_memory.clear()
-        _plan_memory[seeker_id] = plan
+    get_db().table("seeker_interview_plans").upsert(
+        {"seeker_id": seeker_id, "plan": plan, "updated_at": _now()}, on_conflict="seeker_id").execute()
 
 
 def resume_requirements(seeker, profile, resume):

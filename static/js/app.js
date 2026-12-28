@@ -67,6 +67,8 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    const modal = document.querySelector('.nx-modal.open');
+    if (modal) { document.getElementById(modal.id + '-overlay')?.click(); return; }      // the same as a click beside it
     toggleUserMenu(false);
     document.getElementById('user-menu-btn')?.focus();
     if (document.getElementById('mobile-nav-drawer')?.classList.contains('open')) {
@@ -89,7 +91,7 @@ function closeMobileNav() {
 document.getElementById('mobile-nav-btn')?.addEventListener('click', openMobileNav);
 
 // ---------------------------------------------------------------- Shared layout actions
-// The layout has no onclick="..." attributes: the admin pages' security policy blocks inline code (see security.py).
+// No page has onclick attributes: the security policy blocks inline code (see security.py).
 const UI_ACTIONS = {
   'close-nav': () => closeMobileNav(),
   'user-menu': () => toggleUserMenu(),
@@ -109,17 +111,54 @@ document.querySelectorAll('[data-demo-role]').forEach((el) => {
 });
 document.querySelectorAll('[data-select-on-click]').forEach((el) => el.addEventListener('click', () => el.select()));
 document.querySelectorAll('[data-submit-on-change]').forEach((el) => el.addEventListener('change', () => el.form.submit()));
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-open-modal], [data-close-modal], [data-page-action]');
+  if (!el) return;
+  if (el.dataset.openModal) openModal(el.dataset.openModal);
+  if (el.dataset.closeModal) closeModal(el.dataset.closeModal);
+  if (el.dataset.pageAction === 'print') window.print();
+  if (el.dataset.pageAction === 'reload') window.location.reload();
+});
+// A picture that can't be loaded: show its replacement, or hide it (country flags) until another one loads.
+document.querySelectorAll('img[data-fallback], img[data-flag-for]').forEach((img) => {
+  const failed = () => {
+    if (img.dataset.fallback) { img.src = img.dataset.fallback; delete img.dataset.fallback; }
+    else img.style.display = 'none';
+  };
+  img.addEventListener('error', failed);
+  img.addEventListener('load', () => { img.style.display = ''; });
+  if (img.complete && !img.naturalWidth) failed();
+});
 document.querySelectorAll('form[data-no-submit]').forEach((el) => el.addEventListener('submit', (e) => e.preventDefault()));
 
 // ---------------------------------------------------------------- Modal / Drawer helpers
+let modalOpener = null;                 // where the keyboard was before
 function openModal(id) {
+  const modal = document.getElementById(id);
+  if (!modal) return;
+  modalOpener = document.activeElement;
   document.getElementById(id + '-overlay')?.classList.add('open');
-  document.getElementById(id)?.classList.add('open');
+  modal.classList.add('open');
+  modal.tabIndex = -1;
+  modal.focus({ preventScroll: true });
 }
 function closeModal(id) {
   document.getElementById(id + '-overlay')?.classList.remove('open');
   document.getElementById(id)?.classList.remove('open');
+  modalOpener?.focus?.({ preventScroll: true });
+  modalOpener = null;
 }
+// The Tab key stays inside an open pop-up.
+document.addEventListener('keydown', (e) => {
+  const modal = e.key === 'Tab' && document.querySelector('.nx-modal.open');
+  if (!modal) return;
+  const fields = [...modal.querySelectorAll('a[href], button, input, select, textarea')].filter((x) => !x.disabled && x.getClientRects().length);
+  const edge = e.shiftKey ? fields[0] : fields[fields.length - 1];
+  if (!edge || (document.activeElement !== edge && modal.contains(document.activeElement) && document.activeElement !== modal)) return;
+  if (document.activeElement === modal && !e.shiftKey) return;
+  e.preventDefault();
+  (e.shiftKey ? fields[fields.length - 1] : fields[0]).focus();
+});
 function openDrawer(id) {
   document.getElementById(id + '-overlay')?.classList.add('open');
   document.getElementById(id)?.classList.add('open');

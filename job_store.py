@@ -107,6 +107,8 @@ def _shape(row, counts):
     job["ended"] = job["days_left"] == 0
     if job["ended"]:
         job["status"] = EXPIRED
+    job["over"] = job["status"] in (EXPIRED, "Closed")          # takes no applications any more
+    job["can_reopen"] = job["status"] == "Closed" and time_left(job)
     job["posted_days_ago"] = max(0, (_now() - went_live_at(job)).days)
     job["applications_count"] = counts.get(job["id"], 0)
     job["views"] = job.get("views") or 0
@@ -128,6 +130,12 @@ def _days_left(live_until):
     return max(0, -(-int(seconds) // 86400)) if seconds > 0 else 0
 
 
+def time_left(job):
+    """The days that were paid for are not over yet, whatever the status is."""
+    ends = _ends_at({**job, "status": "Approved"})
+    return ends is None or ends > _now()
+
+
 def is_live(job):
     """Visible to job seekers: approved, and its time is not over (then the status is EXPIRED)."""
     return bool(job) and job.get("status") == "Approved"
@@ -137,6 +145,8 @@ def can_pay(job):
     """An employer can pay for a draft, or for more time on an ad that ended or ends within a week."""
     if job.get("status") in ("Draft", EXPIRED):
         return True
+    if job.get("status") == "Closed":
+        return not time_left(job)
     left = job.get("days_left")
     return is_live(job) and left is not None and left <= RENEW_WINDOW_DAYS
 
@@ -333,11 +343,30 @@ def update_job(job_id, **fields):
         _invalidate()
 
 
-EDITABLE = ("Draft", "Rejected")
+POSTED = ("Approved", EXPIRED, "Closed")
+EDITABLE = ("Draft", "Rejected", *POSTED)
+# One payment is for one job: on a posted ad these stay, so that it can't be turned into another job.
+POSTED_FIXED = ("title", "company", "company_initials", "company_color", "location", "industry", "about_company")
+
+
+def set_open(employer, job_id, is_open):
+    """The employer closes their live ad (the job is filled), or opens it again while paid time is left. The paid time
+    goes on while it is closed. True when it changed, None when it is not their job."""
+    job = get_job(job_id)
+    if not job or job.get("employer_id") != employer["id"]:
+        return None
+    if is_open and not job["can_reopen"]:
+        return False
+    old, new = ("Closed", "Approved") if is_open else ("Approved", "Closed")
+    rows = get_db().table("jobs").update({"status": new, "updated_at": _now().isoformat()}).eq("id", job["id"]) \
+        .eq("employer_id", employer["id"]).eq("status", old).execute().data
+    _invalidate()
+    return bool(rows)
 
 
 def own_editable(employer, job_id):
-    """This employer's draft, or their ad that an admin rejected and that they can correct and send again."""
+    """This employer's job when they may change it: a draft, a posted ad, or one that an admin rejected and that they
+    can correct and send again. Not while an admin is checking it or has suspended it."""
     job = get_job(job_id)
     return job if job and job["status"] in EDITABLE and job.get("employer_id") == employer["id"] else None
 
@@ -354,14 +383,21 @@ def form_values(job):
 
 
 def save_edit(employer, job, row):
-    """Replace the contents of a draft or a rejected ad (own_editable). Returns its new status, or None when it was paid
-    for, decided on or deleted in the meantime. A rejected ad that was paid for goes back to the admin, who alone can put
-    it online. One that was never paid for becomes a draft again: it still has to be paid."""
+    """Replace the contents of a job (own_editable). Returns its new status, or None when it was paid for, decided on or
+    deleted in the meantime. A posted ad keeps its status and its paid time. A rejected ad that was paid for goes back to
+    the admin, who alone can put it online. One that was never paid for becomes a draft again: it still has to be paid."""
     fixed = ("status", "views", "package", "featured", "urgent")
-    status = "Draft" if job["status"] == "Draft" or not is_paid(job) else "Pending"
+    before = "Approved" if job["status"] == EXPIRED else job["status"]          # as it is in the database
+    if job["status"] in POSTED:
+        status, fixed = before, fixed + POSTED_FIXED
+        last = au_time.day(job.get("live_until"))
+        if last and (row.get("closing_date") or "") > last:
+            row = {**row, "closing_date": None}                                 # the paid days decide
+    else:
+        status = "Draft" if before == "Draft" or not is_paid(job) else "Pending"
     values = {**{k: x for k, x in row.items() if k not in fixed}, "status": status, "updated_at": _now().isoformat()}
     rows = _write_job(values, lambda vals: get_db().table("jobs").update(vals).eq("id", job["id"])
-                      .eq("employer_id", employer["id"]).eq("status", job["status"]).execute().data)
+                      .eq("employer_id", employer["id"]).eq("status", before).execute().data)
     _invalidate()
     return status if rows else None
 
@@ -392,6 +428,12 @@ def rename_company(employer_id, old, company):
     _invalidate()
 
 
+def _close_payment_pages(employer_id, job_ids=None):
+    import payments
+    if employer_id:
+        payments.close_pages(employer_id, job_ids)
+
+
 def delete_job(job_id, employer=None, actor=None):
     """Permanently delete a job with its applications and saved entries. Its orders and payments stay (without the
     job): they are the employer's billing history. If employer is provided, verifies ownership."""
@@ -402,9 +444,8 @@ def delete_job(job_id, employer=None, actor=None):
         return False, "You do not have permission to delete this job."
     try:
         applicants = _open_applications([job_id])
-        get_db().table("applications").delete().eq("job_id", job_id).execute()
-        get_db().table("saved_jobs").delete().eq("job_id", job_id).execute()
-        get_db().table("jobs").delete().eq("id", job_id).execute()
+        _close_payment_pages(job.get("employer_id"), [job_id])
+        get_db().table("jobs").delete().eq("id", job_id).execute()      # with its applications and saved entries
         _invalidate()
         if actor:
             log_deletion("job", job_id, actor, employer["id"] if employer else None, f"{job['title']}, {job['company']}")
@@ -492,7 +533,11 @@ def bulk_create_jobs(employer, company, jobs_list):
     if not to_insert:
         return {"ok": False, "error": "All jobs were duplicates of jobs you already have live.",
                 "created_count": 0, "skipped_count": len(skipped), "skipped": skipped}
+    if full := cart_full(employer, len(to_insert) - len(replace_ids)):
+        return {"ok": False, "error": full, "created_count": 0}
     try:
+        if replace_ids:
+            _close_payment_pages(employer["id"], replace_ids)
         for old_id in replace_ids:          # unpaid drafts from an abandoned upload
             get_db().table("jobs").delete().eq("id", old_id).eq("employer_id", employer["id"]).eq("status", "Draft").execute()
         res = get_db().table("jobs").insert(to_insert).execute()
@@ -515,14 +560,10 @@ def delete_employer_account(employer_id):
     try:
         email = (get_db().table("employers").select("email").eq("id", employer_id).limit(1).execute().data or [{}])[0].get("email")
         jobs = get_db().table("jobs").select("id,title,company").eq("employer_id", employer_id).execute().data or []
-        job_ids = [j["id"] for j in jobs]
-        applicants = _open_applications(job_ids)
-        if job_ids:  # one query per table instead of two per job
-            get_db().table("applications").delete().in_("job_id", job_ids).execute()
-            get_db().table("saved_jobs").delete().in_("job_id", job_ids).execute()
-        get_db().table("jobs").delete().eq("employer_id", employer_id).execute()
-        get_db().table("job_orders").delete().eq("employer_id", employer_id).execute()
-        get_db().table("companies").delete().eq("employer_id", employer_id).execute()
+        applicants = _open_applications([j["id"] for j in jobs])
+        _close_payment_pages(employer_id)
+        # The company, jobs, applications, orders and notices go with it, all or nothing (ON DELETE CASCADE). The
+        # payments stay, without the account: they are JOBFLEX's own accounts.
         get_db().table("employers").delete().eq("id", employer_id).execute()
         delete_login(email)
         _invalidate()
@@ -564,6 +605,13 @@ def unpaid(employer):
     return [j for j in all_jobs() if j.get("employer_id") == employer["id"] and j["status"] == "Draft"]
 
 
+def cart_full(employer, adding=1):
+    """Why these jobs can't be written now, or None. Nobody needs hundreds of unpaid jobs; a script would write them."""
+    import data
+    if len(unpaid(employer)) + adding > data.MAX_DRAFTS:
+        return f"Your cart can hold {data.MAX_DRAFTS} unpaid jobs. Publish or delete some first."
+
+
 def latest_draft(employer):
     return next(iter(unpaid(employer)), None)
 
@@ -571,54 +619,50 @@ def latest_draft(employer):
 # ------------------------------------------------- employer applicants --
 def candidates_for_employer(employer):
     """Real applications to this employer's jobs, shaped for the applicant board."""
-    try:
-        my_jobs = {j["id"]: j for j in jobs_for_employer(employer)}
-        if not my_jobs:
-            return []
-        apps = [encryption.decrypt_row("applications", a) for a in _all_rows(
-            lambda: get_db().table("applications").select("*").in_("job_id", list(my_jobs))
-            .order("applied_at", desc=True).order("id"))]
-        seeker_ids = list({a["seeker_id"] for a in apps})
-        seekers, profiles = {}, {}
-        for start in range(0, len(seeker_ids), 200):      # ids travel in the URL, so ask in short batches
-            ids = seeker_ids[start:start + 200]
-            for r in get_db().table("seekers").select("id,email,full_name").in_("id", ids).execute().data or []:
-                seekers[r["id"]] = encryption.decrypt_row("seekers", r)
-            profiles.update(profile_store.load(ids))
-        with_cv = cv_files.owners(seeker_ids)
-        out = []
-        for a in apps:
-            job, person, prof = my_jobs[a["job_id"]], seekers.get(a["seeker_id"], {}), profiles.get(a["seeker_id"], {})
-            name = (person.get("full_name") or "").strip() or (person.get("email") or "Candidate").split("@")[0]
-            skills = _as_list(prof.get("skills"))
-            exp_rows = _as_list(prof.get("experience"))
-            out.append({
-                "id": a["id"],
-                "job_id": job["id"],
-                "job_title": job["title"],
-                "name": name,
-                "email": person.get("email", ""),
-                "title": prof.get("headline") or job["title"],
-                "location": prof.get("location", ""),
-                "experience": f"{len(exp_rows)} role{'s' if len(exp_rows) != 1 else ''} listed" if exp_rows
-                              else ("No experience yet" if prof.get("no_experience") else job["experience"]),
-                "skills": skills[:6] or job["tags"][:3],
-                "applied_date": str(a.get("applied_at") or "")[:10],
-                "stage": a.get("stage") or "New",
-                "cover_note": a.get("cover_note", ""),
-                "answers": a.get("answers") or [],
-                "wanted": questions.wanted(a.get("answers") or []),
-                "interview_at": a.get("interview_at") or "",
-                "interview_details": a.get("interview_details") or "",
-                "feedback": a.get("feedback") or "",
-                "has_cv": a["seeker_id"] in with_cv,
-                "match": matching.score_job(job, prof)[0] if prof else 0,
-                "avatar_initials": "".join(p[0] for p in name.split()[:2]).upper() or "?",
-            })
-        return out
-    except Exception as exc:
-        log.warning("candidates_for_employer failed (%s); returning empty list.", exc)
+    my_jobs = {j["id"]: j for j in jobs_for_employer(employer)}
+    if not my_jobs:
         return []
+    apps = [encryption.decrypt_row("applications", a) for a in _all_rows(
+        lambda: get_db().table("applications").select("*").in_("job_id", list(my_jobs))
+        .order("applied_at", desc=True).order("id"))]
+    seeker_ids = list({a["seeker_id"] for a in apps})
+    seekers, profiles = {}, {}
+    for start in range(0, len(seeker_ids), 200):      # ids travel in the URL, so ask in short batches
+        ids = seeker_ids[start:start + 200]
+        for r in get_db().table("seekers").select("id,email,full_name").in_("id", ids).execute().data or []:
+            seekers[r["id"]] = encryption.decrypt_row("seekers", r)
+        profiles.update(profile_store.load(ids))
+    with_cv = cv_files.owners(seeker_ids)
+    out = []
+    for a in apps:
+        job, person, prof = my_jobs[a["job_id"]], seekers.get(a["seeker_id"], {}), profiles.get(a["seeker_id"], {})
+        name = (person.get("full_name") or "").strip() or (person.get("email") or "Candidate").split("@")[0]
+        skills = _as_list(prof.get("skills"))
+        exp_rows = _as_list(prof.get("experience"))
+        out.append({
+            "id": a["id"],
+            "job_id": job["id"],
+            "job_title": job["title"],
+            "name": name,
+            "email": person.get("email", ""),
+            "title": prof.get("headline") or job["title"],
+            "location": prof.get("location", ""),
+            "experience": f"{len(exp_rows)} role{'s' if len(exp_rows) != 1 else ''} listed" if exp_rows
+                          else ("No experience yet" if prof.get("no_experience") else job["experience"]),
+            "skills": skills[:6] or job["tags"][:3],
+            "applied_date": str(a.get("applied_at") or "")[:10],
+            "stage": a.get("stage") or "New",
+            "cover_note": a.get("cover_note", ""),
+            "answers": a.get("answers") or [],
+            "wanted": questions.wanted(a.get("answers") or []),
+            "interview_at": a.get("interview_at") or "",
+            "interview_details": a.get("interview_details") or "",
+            "feedback": a.get("feedback") or "",
+            "has_cv": a["seeker_id"] in with_cv,
+            "match": matching.score_job(job, prof)[0] if prof else 0,
+            "avatar_initials": "".join(p[0] for p in name.split()[:2]).upper() or "?",
+        })
+    return out
 
 
 def applicant_for_employer(employer, application_id):
@@ -671,53 +715,36 @@ def _orders_since(day):
 
 # -------------------------------------------------------- admin / stats --
 def platform_stats():
-    try:
-        db = get_db()
-        # Let the database count rows instead of downloading every id.
-        seekers = db.table("seekers").select("id", count="exact", head=True).execute().count or 0
-        employers = db.table("employers").select("id", count="exact", head=True).execute().count or 0
-        month_start = date.today().replace(day=1).isoformat()
-        orders = _orders_since(month_start)
-        return {"total_users": seekers + employers, "employers": employers,
-                "revenue_month": int(sum(float(o.get("amount") or 0) for o in orders))}
-    except Exception as exc:
-        log.warning("platform_stats query failed (%s); using default values.", exc)
-        if not auth_common.demo_enabled():
-            return {"total_users": 0, "employers": 0, "revenue_month": 0}
-        return {"total_users": 4, "employers": 2, "revenue_month": 0}
+    db = get_db()
+    # Let the database count rows instead of downloading every id.
+    seekers = db.table("seekers").select("id", count="exact", head=True).execute().count or 0
+    employers = db.table("employers").select("id", count="exact", head=True).execute().count or 0
+    orders = _orders_since(au_time.month_start())
+    return {"total_users": seekers + employers, "employers": employers,
+            "revenue_month": int(sum(float(o.get("amount") or 0) for o in orders))}
 
 
 def revenue_by_month(months=6):
-    """Job-posting revenue per calendar month, oldest first, ending with the current month: [(label, amount)].
+    """Job-posting revenue per calendar month in Sydney, oldest first, ending with the current month: [(label, amount)].
     Same source as platform_stats()["revenue_month"], so the chart and the revenue card always agree."""
-    today = date.today()
+    today = _now().astimezone(au_time.ZONE)
     keys = []
     for back in range(months - 1, -1, -1):
         total = today.year * 12 + today.month - 1 - back
         keys.append((total // 12, total % 12 + 1))
     sums = {k: 0.0 for k in keys}
-    try:
-        start = date(*keys[0], 1).isoformat()
-        for o in _orders_since(start):
-            stamp = str(o.get("created_at") or "")
-            key = (int(stamp[:4]), int(stamp[5:7])) if len(stamp) >= 7 and stamp[:4].isdigit() else None
-            if key in sums:
-                sums[key] += float(o.get("amount") or 0)
-    except Exception as exc:
-        log.warning("revenue_by_month query failed (%s); showing zero revenue.", exc)
+    start = datetime(*keys[0], 1, tzinfo=au_time.ZONE).astimezone(timezone.utc).isoformat()
+    for o in _orders_since(start):
+        if not o.get("created_at"):
+            continue
+        when = _parse_ts(o["created_at"]).astimezone(au_time.ZONE)
+        if (when.year, when.month) in sums:
+            sums[when.year, when.month] += float(o.get("amount") or 0)
     return [(date(y, m, 1).strftime("%b"), int(sums[(y, m)])) for y, m in keys]
 
 
 def reports():
-    try:
-        return get_db().table("admin_reports").select("*").order("id").execute().data or []
-    except Exception as exc:
-        if not auth_common.demo_enabled():
-            log.error("admin_reports query failed (%s); showing no reports.", exc)
-            return []
-        log.warning("admin_reports query failed (%s); using seed reports.", exc)
-        import data
-        return data.DEMO_REPORTS
+    return get_db().table("admin_reports").select("*").order("id").execute().data or []
 
 
 def add_report(job, seeker_id, reason):

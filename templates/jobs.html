@@ -27,7 +27,7 @@
   }
 }
 </script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function() {
   const data = JSON.parse(document.getElementById('jobflex-bootstrap-data')?.textContent || '{}');
   window.JOBFLEX_JOBS = window.NEXORA_JOBS = data.jobs || [];

@@ -10,10 +10,10 @@
     </div>
   </div>
 
-  <form id="cand-form" class="card p-5 md:p-6 mb-6" onsubmit="return false">
+  <form id="cand-form" class="card p-5 md:p-6 mb-6" data-no-submit>
     <div class="grid md:grid-cols-3 gap-4 items-start">
       <div>
-        <label class="text-sm font-medium text-navy block mb-1.5">Skills or job title</label>
+        <label for="cand-q" class="text-sm font-medium text-navy block mb-1.5">Skills or job title</label>
         <input id="cand-q" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5" placeholder="e.g. React, nurse, accountant" autocomplete="off">
       </div>
       <div class="md:col-span-2">
@@ -32,7 +32,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
   const $ = (id) => document.getElementById(id);
   let page = 1, loc = '';

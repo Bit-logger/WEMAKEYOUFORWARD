@@ -17,12 +17,14 @@ If the website goes live first, it keeps working, but payments cannot be listed 
 
 1. Open **Stripe**, click **Developers**, then **Webhooks**.
 2. Open the entry that ends with `/stripe/webhook` and edit its events.
-3. Tick these five and save:
+3. Tick these seven and save:
    - `checkout.session.completed`
    - `checkout.session.async_payment_succeeded`
    - `checkout.session.async_payment_failed`
    - `payment_intent.payment_failed`
    - `charge.refunded`
+   - `charge.dispute.created`
+   - `charge.dispute.closed`
 
 ## What each page does
 

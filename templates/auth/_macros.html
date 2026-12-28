@@ -62,7 +62,7 @@
 <div class="nx-field">
   <label class="nx-label" for="{{ name }}">{{ label }}{% if mode == 'name' %} *{% endif %}</label>
   <div class="nx-select-flag">
-    <img src="https://flagcdn.com/w40/{{ selected|lower }}.png" alt="" data-flag-for="{{ name }}" onerror="this.style.display='none'" onload="this.style.display=''">
+    <img src="https://flagcdn.com/w40/{{ selected|lower }}.png" alt="" data-flag-for="{{ name }}">
     <select class="nx-input{% if errors.get(name) %} is-invalid{% endif %}" id="{{ name }}" name="{{ name }}" data-flag-select
             {% if mode == 'dial' %}aria-label="{{ label }}"{% endif %}>
       {% for c in countries %}

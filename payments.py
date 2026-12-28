@@ -155,7 +155,7 @@ class NotApplied(Exception):
     """A paid session could not be applied (yet). Stripe must send it again."""
 
 
-APPLIED = ("paid", "refunded", "part_refunded")
+APPLIED = ("paid", "refunded", "part_refunded", "disputed")
 _DETAILS = ("payment_intent", "confirmed_by", "description", "quantity", "updated_at")     # migration_008_admin_control
 
 
@@ -423,6 +423,25 @@ def record_refund(charge):
         log.error("Refund not recorded - run supabase/migration_008_admin_control.sql")
 
 
+def record_dispute(dispute, closed):
+    """The customer asked their bank for the money back. While the bank decides the payment is "disputed"; afterwards it
+    is refunded (we lost) or paid again. The answer to the bank is given in Stripe; the ad is left for the admin."""
+    pi = _intent_id(dispute)
+    row = _by_intent(pi) if pi else None
+    if not row:
+        log.warning("Dispute for a payment that is not in the list")
+        return
+    sid, back = row["stripe_session_id"], row.get("refunded_amount") or 0
+    if not closed:
+        if row["status"] != "refunded":
+            _update_payment(sid, status="disputed")
+    elif dispute.get("status") == "lost" and row["status"] in ("disputed", "paid"):      # not when Stripe says it twice
+        back = min(float(row["amount"]), float(Decimal(int(dispute.get("amount") or 0)) / 100) + float(back))
+        _update_payment(sid, status="refunded" if back >= float(row["amount"]) else "part_refunded", refunded_amount=back)
+    elif row["status"] == "disputed":
+        _update_payment(sid, status="part_refunded" if back else "paid")
+
+
 # --------------------------------------------------------- create sessions --
 def _terms(kind, pkg, cur, **owner):
     """Metadata for Checkout: who buys what, at the price and for the days shown now. Read back by fulfill()."""
@@ -431,23 +450,39 @@ def _terms(kind, pkg, cur, **owner):
             **{k: str(val) for k, val in owner.items()}}
 
 
+def _open_pages(employer_id, job_ids=None):
+    """(Checkout Session, ids of its jobs) for each payment page this employer still has open; job_ids: only for these."""
+    for cs in _stripe().checkout.Session.list(status="open", created={"gte": int(time.time()) - 86400},
+                                              limit=100).auto_paging_iter():
+        cs = _plain(cs)
+        md = dict(cs.get("metadata") or {})
+        theirs = set(parse_job_ids(md.get("job_ids") or md.get("job_id") or ""))
+        if md.get("employer_id") == str(employer_id) and (job_ids is None or theirs & set(job_ids)):
+            yield cs, theirs
+
+
+def close_pages(employer_id, job_ids=None):
+    """These jobs are about to be deleted: nobody may pay for them any more."""
+    if not enabled():
+        return
+    try:
+        for cs, _jobs in list(_open_pages(employer_id, job_ids)):
+            _stripe().checkout.Session.expire(cs["id"])
+    except Exception as exc:                    # the admin's payment list shows a payment without a job
+        log.warning("Open payment pages could not be closed (%s)", type(exc).__name__)
+
+
 def _other_open_pages(employer, job_ids, terms):
     """The same job must not be paid twice from two tabs. Returns (address of a payment page that is still open for
     exactly these jobs at these terms, id of the last other page with one of these jobs, which is closed here)."""
     url = closed = ""
     try:
-        api = _stripe().checkout.Session
-        for cs in api.list(status="open", created={"gte": int(time.time()) - 86400}, limit=100).auto_paging_iter():
-            cs = _plain(cs)
-            md = dict(cs.get("metadata") or {})
-            theirs = set(parse_job_ids(md.get("job_ids") or md.get("job_id") or ""))
-            if md.get("employer_id") != str(employer["id"]) or not theirs & set(job_ids):
-                continue
-            same = all(md.get(key) == terms[key] for key in ("package", "unit", "days", "featured", "currency"))
+        for cs, theirs in _open_pages(employer["id"], job_ids):
+            same = all(cs["metadata"].get(key) == terms[key] for key in ("package", "unit", "days", "featured", "currency"))
             if theirs == set(job_ids) and same and cs.get("url") and not url:
                 url = cs["url"]
             else:
-                api.expire(cs["id"])
+                _stripe().checkout.Session.expire(cs["id"])
                 closed = cs["id"]
     except Exception as exc:                    # paying must stay possible
         log.warning("Open payment pages could not be checked (%s)", type(exc).__name__)
@@ -521,6 +556,8 @@ def cannot_pay(job):
         return None
     if job.get("status") == "Approved":
         return "This job is already live. You can add more days in its last week."
+    if job.get("can_reopen"):
+        return "The paid time of this job is not over. Open it again on your dashboard."
     return "This job was stopped or is being checked by JOBFLEX, so it can't be paid for right now. Please contact us."
 
 
@@ -654,7 +691,8 @@ def webhook():
 
 # Events to tick in Stripe -> Developers -> Webhooks (docs/ADMIN_CONTROL.md)
 WEBHOOK_EVENTS = ("checkout.session.completed", "checkout.session.async_payment_succeeded",
-                  "checkout.session.async_payment_failed", "payment_intent.payment_failed", "charge.refunded")
+                  "checkout.session.async_payment_failed", "payment_intent.payment_failed", "charge.refunded",
+                  "charge.dispute.created", "charge.dispute.closed")
 
 
 def _handle_event(kind, obj):
@@ -668,3 +706,5 @@ def _handle_event(kind, obj):
         record_failure(obj.get("id"), obj.get("metadata") or {}, obj.get("amount"), obj.get("currency"))
     elif kind == "charge.refunded":
         record_refund(obj)
+    elif kind in ("charge.dispute.created", "charge.dispute.closed"):
+        record_dispute(obj, closed=kind.endswith("closed"))
