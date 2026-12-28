@@ -32,7 +32,7 @@ class PublicContentTests(unittest.TestCase):
 
     def test_footer_links_and_support_address(self):
         html = self.text("/")
-        for link in ('href="/privacy"', 'href="/terms"', 'href="/contact"'):
+        for link in ('href="/privacy"', 'href="/terms"', 'href="/refund-policy"', 'href="/contact"'):
             self.assertIn(link, html)
         self.assertIn("mailto:support@jobflex.com.au", self.text("/contact"))
 

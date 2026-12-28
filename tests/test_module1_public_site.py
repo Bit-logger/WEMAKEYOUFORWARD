@@ -9,7 +9,7 @@ import au_time
 import job_alerts
 from tests import conftest
 
-PUBLIC = ("/", "/jobs", "/companies", "/salary-guide", "/career-resources", "/contact", "/privacy", "/terms")
+PUBLIC = ("/", "/jobs", "/companies", "/salary-guide", "/career-resources", "/contact", "/privacy", "/terms", "/refund-policy")
 
 
 class PlaceSearchTests(unittest.TestCase):

@@ -27,6 +27,7 @@
       <p class="text-sm text-navy" aria-live="polite">Total: <strong id="cart-total"></strong></p>
       <button type="submit" class="btn btn-accent" id="cart-pay">{{ 'Pay and publish' if stripe_enabled else 'Publish' }}</button>
     </div>
+    {% if stripe_enabled %}<p class="text-xs text-ink/60 mt-3">{% include '_pay_terms.html' %}</p>{% endif %}
     <p class="text-xs text-rose mt-3" id="cart-error" role="alert" hidden></p>
   </form>
   {% else %}

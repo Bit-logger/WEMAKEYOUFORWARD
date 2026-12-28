@@ -340,6 +340,8 @@
     <a href="{{ url_for('jobs') }}" class="hover:text-mint">Jobs</a>
     <a href="{{ url_for('companies') }}" class="hover:text-mint">Companies</a>
     <a href="{{ url_for('contact') }}" class="hover:text-mint">Contact</a>
+    <a href="{{ url_for('terms') }}" class="hover:text-mint">Terms</a>
+    <a href="{{ url_for('refunds') }}" class="hover:text-mint">Refunds</a>
   </span>
 </footer>
 {% else %}
@@ -373,10 +375,11 @@
         <li><a href="{{ url_for('contact') }}" class="hover:text-mint transition-colors">Contact</a></li>
         <li><a href="{{ url_for('privacy') }}" class="hover:text-mint transition-colors">Privacy Policy</a></li>
         <li><a href="{{ url_for('terms') }}" class="hover:text-mint transition-colors">Terms of Service</a></li>
+        <li><a href="{{ url_for('refunds') }}" class="hover:text-mint transition-colors">Refund Policy</a></li>
       </ul>
     </div>
   </div>
-  <div class="border-t border-white/10 py-5 text-center text-xs text-cream/35">© {{ this_year }} {{ contact_text.company }} (ACN {{ contact_text.acn }}). All rights reserved.</div>
+  <div class="border-t border-white/10 py-5 text-center text-xs text-cream/35">© {{ this_year }} {{ contact_text.company }} (ACN {{ contact_text.acn }}{% if contact_text.abn %}, ABN {{ contact_text.abn }}{% endif %}). All rights reserved.</div>
 </footer>
 {% endif %}
 {% endblock %}

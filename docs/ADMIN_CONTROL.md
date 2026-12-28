@@ -26,6 +26,9 @@ If the website goes live first, it keeps working, but payments cannot be listed 
    - `charge.dispute.created`
    - `charge.dispute.closed`
 
+Stripe keeps test mode and live mode apart. When you change to the live key, add this webhook again in live mode and put its
+new secret into `STRIPE_WEBHOOK_SECRET`.
+
 ## What each page does
 
 | Page | What you can do | Permission | Passkey asked |
@@ -37,7 +40,7 @@ If the website goes live first, it keeps working, but payments cannot be listed 
 | Applications | Add, change stage | `applications.manage` | no |
 | Applications: delete | Remove one application | `applications.manage` | yes |
 | Prices | Create, edit, switch on or off, delete | `prices.manage` | yes |
-| Website texts | Home, contact and footer, announcement, privacy, terms | `content.manage` | yes |
+| Website texts | Home, contact and footer, announcement, privacy, terms, refunds | `content.manage` | yes |
 | Reviews | Read, publish, hide company reviews | `reviews.manage` | no |
 | Reviews: delete | Remove a review | `reviews.manage` | yes |
 | Services: see | Services, end dates, links and steps | `services.manage` | no |

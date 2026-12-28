@@ -136,7 +136,8 @@
         <div>
           {% if stripe_enabled %}
           <p class="text-sm font-semibold text-navy">Secure payment with Stripe</p>
-          <p class="text-xs text-ink/55 mt-1 leading-relaxed">You'll be taken to Stripe's secure checkout to pay by card, Apple Pay or Google Pay. Your card details are entered on Stripe only and never reach JOBFLEX. Your job goes live as soon as the payment is confirmed.</p>
+          <p class="text-xs text-ink/55 mt-1 leading-relaxed">You'll be taken to Stripe's secure checkout to pay by card or another method shown there. Your card details are entered on Stripe only and never reach JOBFLEX. Your job goes live as soon as the payment is confirmed.</p>
+          <p class="text-xs text-ink/60 mt-2">{% include '_pay_terms.html' %}</p>
           {% elif demo_enabled %}
           <p class="text-sm font-semibold text-navy">Test site: no payment is taken</p>
           <p class="text-xs text-ink/55 mt-1 leading-relaxed">This is a test version of JOBFLEX. Your job is published straight away.</p>

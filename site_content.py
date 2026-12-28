@@ -1,4 +1,4 @@
-"""Website texts the admin can change: home page, contact and footer, announcement bar, privacy policy and terms.
+"""Website texts the admin can change: home page, contact and footer, announcement bar, privacy policy, terms and refunds.
 
 * Texts are stored as DATA in public.app_settings (key "content:<group>"), only the ones that were changed.
 * They are plain text. Templates escape them, so HTML, scripts or template code typed here is shown, never run.
@@ -93,6 +93,9 @@ GROUPS = {
                     _f("support_email", "Support email address", "support@jobflex.com.au", 120),
                     _f("company", "Company name", "JOBFLEX PTY LTD", 80),
                     _f("acn", "ACN (9 digits)", "704 224 877", 11),
+                    _f("abn", "ABN (11 digits, empty = not shown)", "", 14, optional=True),
+                    _f("phone", "Phone number for customers (empty = not shown)", "", 30, optional=True),
+                    _f("address", "Business address for customers (empty = not shown)", "", 200, optional=True),
                     _f("contact_text", "Contact page: text under the title", "Questions about your account, a job post, a "
                        "payment or your privacy? Email us.", 300, TEXT, True),
                     _f("contact_title", "Contact page: box title", "Email support", 60),
@@ -113,6 +116,10 @@ GROUPS = {
               "hint": "These are legal texts. Ask a lawyer before you change the meaning. {job_price} and {job_days} "
                       "always show today's price.",
               "fields": [_f("subtitle", "Line under the title (put the new date here)", legal_texts.TERMS_SUBTITLE, 200)]},
+    "refunds": {"name": "Refund Policy", "icon": "receipt", "page": "refunds", "sections": legal_texts.REFUNDS_SECTIONS,
+                "hint": "These are legal texts. Ask a lawyer before you change the meaning. {job_price} and {job_days} "
+                        "always show today's price.",
+                "fields": [_f("subtitle", "Line under the title (put the new date here)", legal_texts.REFUNDS_SUBTITLE, 200)]},
 }
 
 
@@ -249,6 +256,10 @@ def save(group, form):
         if len(digits) != 9:
             raise ContentError("The ACN has 9 digits.", "acn")
         new["acn"] = f"{digits[:3]} {digits[3:6]} {digits[6:]}"
+        if new["abn"]:
+            if not v.is_valid_abn(new["abn"]):
+                raise ContentError("This is not a valid ABN. Check the 11 digits.", "abn")
+            new["abn"] = v.format_abn(v.digits_only(new["abn"]))
     if group == "announcement" and new["on"] and not new["text"]:
         raise ContentError("Type the text to show.", "text")
     kept = {f["key"]: new[f["key"]] for f in spec["fields"] if new[f["key"]] != f["default"]}

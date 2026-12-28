@@ -194,7 +194,7 @@ def test_two_tabs_do_not_pay_twice(employer, monkeypatch):
 
     def page(sid, owner, ids, total):
         terms = payments._terms(payments.KIND_JOB_BULK, payments.package(), "aud", employer_id=owner, job_ids=ids)
-        return {"id": sid, "url": f"https://checkout.stripe.com/{sid}", "metadata": {**terms, "unit": str(total)}}
+        return {"id": sid, "status": "open", "url": f"https://checkout.stripe.com/{sid}", "metadata": {**terms, "unit": str(total)}}
     api = mock.Mock()
     api.create.return_value = mock.Mock(url="https://checkout.stripe.com/new")
     with mock.patch.object(payments, "_stripe", return_value=mock.Mock(**{"checkout.Session": api})):

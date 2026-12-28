@@ -10,8 +10,11 @@
   <div class="card p-8 mt-8 text-sm text-ink/80 space-y-4">
     <p class="font-display text-lg font-bold text-navy">{{ contact_text.contact_title }}</p>
     <p><a href="mailto:{{ support_email }}" class="text-indigo underline font-semibold">{{ support_email }}</a></p>
+    {% if contact_text.phone %}<p>Phone: {{ contact_text.phone }}</p>{% endif %}
+    {% if contact_text.address %}<p>Address: {{ contact_text.address }}</p>{% endif %}
     <p>{{ contact_text.contact_help }}</p>
-    <p class="text-xs text-ink/60">{{ contact_text.company }} (ACN {{ contact_text.acn }})</p>
+    <p class="text-xs text-ink/60">{{ contact_text.company }} (ACN {{ contact_text.acn }}{% if contact_text.abn %}, ABN {{ contact_text.abn }}{% endif %})</p>
+    <p class="text-xs text-ink/60">Paid for a job post? See our <a href="{{ url_for('refunds') }}" class="text-indigo underline">Refund Policy</a>.</p>
   </div>
 </div>
 

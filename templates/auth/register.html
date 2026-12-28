@@ -23,6 +23,7 @@
 {{ google_button(url_for(cfg.bp ~ '.google_start'), google_enabled) }}
 {% endif %}
 
+<p class="auth-foot text-[12px]">By creating an account you agree to our <a class="auth-link" href="{{ url_for('terms') }}" target="_blank" rel="noopener">Terms of Service</a> and <a class="auth-link" href="{{ url_for('privacy') }}" target="_blank" rel="noopener">Privacy Policy</a>.</p>
 <p class="auth-foot">Already have an account? <a class="auth-link" href="{{ url_for(cfg.bp ~ '.login') }}">Login</a></p>
 <p class="auth-foot !mt-2 text-[12px]">{{ cfg.other_prompt }} <a class="auth-link" href="{{ url_for(cfg.other_bp ~ '.register') }}">{{ cfg.other_label }}</a></p>
 {% endblock %}

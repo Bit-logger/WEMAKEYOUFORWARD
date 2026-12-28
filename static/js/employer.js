@@ -228,6 +228,13 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
     if (window.lucide) lucide.createIcons();
   });
 
+  // The Back button on Stripe's page can bring this page back as it was left, with its buttons switched off.
+  window.addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    submitBtn.disabled = draftBtn.disabled = false;
+    submitBtn.textContent = submitLabel();
+  });
+
   showPrice();
   showStep(1);
 })();
@@ -238,6 +245,7 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
 (function () {
   const publishBtn = document.getElementById('checkout-publish-btn');
   if (!publishBtn) return;
+  window.addEventListener('pageshow', (e) => { if (e.persisted) window.location.reload(); });    // Back from Stripe's page
   publishBtn.addEventListener('click', async () => {
     publishBtn.disabled = true;
     publishBtn.textContent = 'Processing…';

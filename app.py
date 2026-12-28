@@ -140,7 +140,7 @@ def current_role():
 
 
 PUBLIC_PAGES = {"index", "jobs", "job_details", "companies", "company_jobs", "salary_guide_page", "career_resources",
-                "contact", "privacy", "terms"}
+                "contact", "privacy", "terms", "refunds"}
 
 
 @app.context_processor
@@ -431,6 +431,11 @@ def terms():
     return render_template("terms.html")
 
 
+@app.get("/refund-policy")
+def refunds():
+    return render_template("refunds.html")
+
+
 @app.get("/contact")
 def contact():
     return render_template("contact.html")
@@ -459,7 +464,8 @@ def robots_txt():
 
 @app.get("/sitemap.xml")
 def sitemap_xml():
-    paths = [url_for(n) for n in ("index", "jobs", "companies", "salary_guide_page", "career_resources", "contact", "privacy", "terms")]
+    paths = [url_for(n) for n in ("index", "jobs", "companies", "salary_guide_page", "career_resources", "contact", "privacy", "terms",
+                                   "refunds")]
     live = data.live_jobs()
     paths += [url_for("company_jobs", slug=s) for s in sorted({_slug(j["company"]) for j in live})]
     paths += [url_for("job_details", job_id=j["id"]) for j in live]
