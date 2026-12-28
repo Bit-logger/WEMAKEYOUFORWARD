@@ -70,7 +70,6 @@ def _clean_state():
     security._hits.clear()
     price_plans.clear_cache()
     settings_store._cache.clear()
-    settings_store._local.clear()
 
 
 @pytest.fixture

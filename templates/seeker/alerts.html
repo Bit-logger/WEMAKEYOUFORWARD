@@ -84,7 +84,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 const field = (id) => document.getElementById(id).value.trim();
 document.getElementById('alert-form').addEventListener('submit', async (e) => {
   e.preventDefault();

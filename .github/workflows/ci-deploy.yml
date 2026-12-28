@@ -38,6 +38,7 @@ jobs:
           cache: pip
           cache-dependency-path: |
             requirements.txt
+            constraints.txt
             requirements-dev.txt
       - run: python -m pip install -r requirements-dev.txt
 

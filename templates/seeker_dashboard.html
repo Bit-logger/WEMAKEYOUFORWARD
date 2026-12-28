@@ -51,7 +51,7 @@
       <form action="{{ url_for('jobs') }}" method="get" id="hero-search" class="mt-7 max-w-2xl rounded-2xl p-1.5 flex flex-col md:flex-row gap-1.5 md:items-center" style="background:rgba(6,11,28,0.72);border:1px solid rgba(148,163,255,0.2);backdrop-filter:blur(10px)">
         <label class="flex items-center gap-2.5 px-3.5 py-2.5 flex-1 min-w-0 rounded-xl hover:bg-white/5">
           <i data-lucide="briefcase" class="w-4 h-4 text-[#7FA5FF] shrink-0"></i>
-          <input type="text" name="q" placeholder="Job title, like Java Developer" class="w-full bg-transparent text-sm outline-none text-white placeholder:text-cream/40">
+          <input type="text" name="q" placeholder="Job title, skill or company" class="w-full bg-transparent text-sm outline-none text-white placeholder:text-cream/40">
         </label>
         <span class="hidden md:block w-px h-7 bg-white/10"></span>
         <label class="flex items-center gap-2.5 px-3.5 py-2.5 md:w-36 rounded-xl hover:bg-white/5">
@@ -464,7 +464,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
   // Quick apply and Save handlers
   const _origToggle = window.toggleSaveJob;
   window.toggleSaveJob = async function(jobId) {

@@ -11,6 +11,7 @@ import data
 import db
 import encryption
 import job_store
+import payments
 import questions
 import seeker_store
 import validators as v
@@ -55,7 +56,7 @@ def pages(total, size=PAGE_SIZE):
 
 # ------------------------------------------------------------ payments --
 PAYMENT_FILTERS = {"": "All", "paid": "Paid", "waiting": "Waiting for Stripe", "failed": "Failed",
-                   "refunded": "Refunded", "older": "Older records"}
+                   "refunded": "Refunded", "disputed": "Disputed", "older": "Older records"}
 # seeker_premium: sold until December 2026, only old payments have it
 KINDS = {"job_package": "Job ad", "job_bulk": "Bulk job ads", "seeker_premium": "Premium plan"}
 
@@ -71,6 +72,8 @@ def payment_state(row):
         return "Refunded", "grey"
     if status == "part_refunded":
         return "Partly refunded", "amber"
+    if status == "disputed":
+        return "Disputed: answer in Stripe", "rose"
     if row.get("confirmed_by") == "webhook" and status == "paid":
         return "Paid", "mint"
     if row.get("confirmed_by") or str(status).startswith("processing"):
@@ -83,11 +86,15 @@ def _payment_query(which, **select):
     if which == "paid":
         q = q.eq("status", "paid").eq("confirmed_by", "webhook")
     elif which == "waiting":
-        q = q.eq("confirmed_by", "return_page").neq("status", "failed").neq("status", "refunded").neq("status", "part_refunded")
+        q = q.eq("confirmed_by", "return_page")
+        for done in ("failed", "refunded", "part_refunded", "disputed"):
+            q = q.neq("status", done)
     elif which == "failed":
         q = q.eq("status", "failed")
     elif which == "refunded":
         q = q.in_("status", ["refunded", "part_refunded"])
+    elif which == "disputed":
+        q = q.eq("status", "disputed")
     elif which == "older":
         q = q.eq("status", "paid").is_("confirmed_by", "null")
     return q
@@ -130,7 +137,7 @@ def payment_totals():
         return []
     out = {}
     for r in rows:
-        if r["status"] in ("paid", "refunded", "part_refunded"):
+        if r["status"] in payments.APPLIED:
             total, count = out.get(r["currency"], (0.0, 0))
             out[r["currency"]] = (total + float(r["amount"] or 0) - float(r.get("refunded_amount") or 0), count + 1)
     return [(cur.upper(), total, count) for cur, (total, count) in sorted(out.items())]

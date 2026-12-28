@@ -255,8 +255,8 @@ def test_only_an_own_draft_can_be_changed(employer, application):
     assert employer.get(url).get_json()["job"]["title"] == "Java Lead"
     assert "Java Lead" in employer.get(f"/post-job?job={job_id}").get_data(as_text=True)
     assert post(employer, url, {**JOB, "experience": ""}, "put").status_code == 400
-    assert post(employer, f"/api/employer/jobs/{application[0]}", JOB, "put").status_code == 404    # online
-    assert employer.get(f"/post-job?job={application[0]}").status_code == 404
+    assert post(employer, f"/api/employer/jobs/{application[0]}", JOB, "put").status_code == 200    # online: a correction
+    assert employer.get(f"/post-job?job={application[0]}").status_code == 200
     assert post(employer, "/api/employer/jobs/1005", JOB, "put").status_code == 404                 # not theirs
 
 

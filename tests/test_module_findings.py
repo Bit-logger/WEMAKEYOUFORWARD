@@ -148,7 +148,7 @@ def test_rejected_paid_ad_is_corrected_and_approved_without_paying_again(admin, 
     end = job_store.get_job(jid)["live_until"]
     assert "Correct and send again" in text(employer, "/dashboard/employer")
     page = text(employer, f"/post-job?job={jid}")
-    assert "data-resend" in page and "already paid" in page and "charged per job" not in page
+    assert "data-paid=" in page and "already paid" in page and "charged per job" not in page
     r = employer.put(f"/api/employer/jobs/{jid}", json={**GOOD, "title": "Better title"})
     assert r.get_json()["status"] == "Pending"
     ad = job_store.get_job(jid)
@@ -161,7 +161,7 @@ def test_rejected_paid_ad_is_corrected_and_approved_without_paying_again(admin, 
 
 def test_rejected_ad_that_was_never_paid_for_becomes_a_draft(admin, employer):
     jid = _reject(admin, status="Draft", live_from=None, live_until=None)
-    assert "data-resend" not in text(employer, f"/post-job?job={jid}")
+    assert "data-paid=" not in text(employer, f"/post-job?job={jid}")
     assert employer.put(f"/api/employer/jobs/{jid}", json=GOOD).get_json()["status"] == "Draft"
     admin.post(f"/jobs/{jid}/moderate", {"action": "approve"}, 409)
 
@@ -169,7 +169,7 @@ def test_rejected_ad_that_was_never_paid_for_becomes_a_draft(admin, employer):
 def test_other_ads_cannot_be_changed(admin, employer):
     jid = _reject(admin)
     assert client(employer_id=2).put(f"/api/employer/jobs/{jid}", json=GOOD).status_code in (302, 401, 403, 404)
-    for status in ("Approved", "Suspended", "Review", "Pending"):
+    for status in ("Suspended", "Review", "Pending"):       # a live ad: test_handover_fixes.py
         assert employer.put(f"/api/employer/jobs/{job(status=status)}", json=GOOD).status_code == 404
 
 

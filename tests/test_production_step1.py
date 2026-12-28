@@ -284,9 +284,7 @@ def test_site_works_before_the_migration(client, fake_db):
     sign_in(client, seeker_id=1)
     assert client.get("/seeker/resume").status_code == 200
     assert upload(client, PDF).status_code == 503 and not fake_db.files     # no orphan file left behind
-    seeker_store.save_interview_plan(1, {"days": [1]})
-    assert seeker_store.get_interview_plan(1) == {"days": [1]}
-    seeker_store._plan_memory.clear()
+    assert seeker_store.get_interview_plan(1) is None and client.get("/seeker/interview-practice").status_code == 200
     sign_in(client, employer_id=1)
     assert client.get("/applicants").status_code == 200
 
@@ -298,7 +296,6 @@ def test_word_resume_can_be_analysed():
 
 def test_interview_plan_is_shared_between_servers(fake_db):
     seeker_store.save_interview_plan(1, {"days": [{"day": 1}]})
-    seeker_store._plan_memory.clear()
     assert seeker_store.get_interview_plan(1) == {"days": [{"day": 1}]}
 
 

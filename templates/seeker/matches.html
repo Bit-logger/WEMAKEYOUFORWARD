@@ -50,7 +50,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
   document.querySelectorAll('[data-apply]').forEach((btn) => btn.addEventListener('click', () => quickApply(btn.dataset.apply, btn)));
 </script>
 {% endblock %}

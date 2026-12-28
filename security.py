@@ -26,21 +26,20 @@ def too_often(key, limit, seconds=60):
 
 
 def csp_nonce():
-    """One random value per page. Inline <script> tags that carry it may run on the admin pages; injected ones can't."""
+    """One random value per page. Inline <script> tags that carry it may run; injected ones can't."""
     if "csp_nonce" not in g:
         g.csp_nonce = secrets.token_urlsafe(18)
     return g.csp_nonce
 
 
 def _policy(admin):
-    if admin:
-        # Admin pages: no inline code without this page's nonce, no onclick="..." attributes, no other hosts.
-        script, connect, frame, form = f"script-src 'self' 'nonce-{csp_nonce()}'", "", "frame-src 'none'", ""
+    # On every page: no inline code without this page's nonce and no onclick="..." attributes.
+    script = f"script-src 'self' 'nonce-{csp_nonce()}'"
+    if admin:                       # and no other hosts
+        connect, frame, form = "", "frame-src 'none'", ""
         ancestors = "frame-ancestors 'none'"
     else:
-        # Public, employer and seeker templates still use inline <script> and onclick, so 'unsafe-inline' stays.
-        # Stripe origins allow the hosted Checkout redirect.
-        script = "script-src 'self' 'unsafe-inline' https://js.stripe.com"
+        script += " https://js.stripe.com"          # the Stripe addresses allow the hosted Checkout redirect
         connect = " https://api.stripe.com"
         frame = "frame-src 'self' https://js.stripe.com https://checkout.stripe.com https://hooks.stripe.com"
         form = " https://checkout.stripe.com"

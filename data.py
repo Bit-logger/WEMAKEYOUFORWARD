@@ -176,6 +176,7 @@ def _job_post_price():
 JOB_POST_PRICE = _job_post_price()
 JOB_POST_CURRENCY = "AUD"
 MAX_BULK_JOBS = 50
+MAX_DRAFTS = 100             # unpaid jobs in one employer's cart
 
 STANDARD_PACKAGE = {
     "id": "standard", "audience": "employer", "name": "Job Post", "price": JOB_POST_PRICE, "days": 30, "tagline": "One job ad, live for 30 days.",

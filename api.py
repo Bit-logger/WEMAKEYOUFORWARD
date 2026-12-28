@@ -4,6 +4,7 @@ GET /api/session gives the token that every POST/PUT needs in the X-CSRF-Token h
 session, so the answer to a login contains a new token. Creating something answers 201; errors are JSON with "error".
 """
 from flask import Blueprint, jsonify, request, session
+from markupsafe import escape
 
 import auth_common
 import data
@@ -32,6 +33,37 @@ PER_PAGE = 50
 
 def list_view(job):
     return {k: job[k] for k in LIST_FIELDS}
+
+
+GOOGLE_TYPES = {"Full-time": "FULL_TIME", "Part-time": "PART_TIME", "Contract": "CONTRACTOR", "Casual": "PART_TIME",
+                "Internship": "INTERN"}
+
+
+def job_posting(job):
+    """A live job in the form Google's job search reads (schema.org JobPosting). Unknown values are left out."""
+    place = [p.strip() for p in job["location"].split(",") if p.strip()]
+    address = {"@type": "PostalAddress", "addressLocality": place[0]} if place else None
+    if len(place) > 1:
+        address["addressCountry"] = place[-1]
+    if len(place) > 2:
+        address["addressRegion"] = place[-2]
+    texts = [("", [job["about_role"]]), ("Responsibilities", job["responsibilities"]), ("Requirements", job["requirements"]),
+             ("Benefits", job["benefits"])]
+    html = "".join((f"<h3>{name}</h3>" if name else "") + "".join(f"<p>{escape(x)}</p>" for x in lines)
+                   for name, lines in texts if any(lines))
+    out = {"@context": "https://schema.org/", "@type": "JobPosting", "title": job["title"], "description": html,
+           "identifier": {"@type": "PropertyValue", "name": "JOBFLEX", "value": str(job["id"])},
+           "datePosted": job_store.went_live_at(job).isoformat(), "validThrough": job["ends_at"],
+           "employmentType": GOOGLE_TYPES.get(job["type"]), "directApply": True,
+           "hiringOrganization": {"@type": "Organization", "name": job["company"]},
+           "jobLocation": address and {"@type": "Place", "address": address}}
+    if job["mode"] == "Remote" and len(place) > 1:
+        out["jobLocationType"] = "TELECOMMUTE"
+        out["applicantLocationRequirements"] = {"@type": "Country", "name": place[-1]}
+    if place[-1:] == ["Australia"] and job["salary_min"]:           # the currency of other countries is not stored
+        out["baseSalary"] = {"@type": "MonetaryAmount", "currency": "AUD", "value": {
+            "@type": "QuantitativeValue", "minValue": job["salary_min"], "maxValue": job["salary_max"], "unitText": "YEAR"}}
+    return {k: x for k, x in out.items() if x is not None}
 
 
 def _missing(what):

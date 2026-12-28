@@ -50,7 +50,7 @@
               <div class="nx-app-company-mark" data-company-color="{{ a.job.company_color }}" aria-hidden="true">{{ a.job.company_initials }}</div>
               <div class="nx-app-job-info">
                 <a href="{{ url_for('job_details', job_id=a.job.id) }}" class="nx-app-job-title">{{ a.job.company }}</a>
-                <p class="nx-app-job-role">{{ a.job.title }}{% if a.job.status == 'Expired' %} (closed){% endif %}</p>
+                <p class="nx-app-job-role">{{ a.job.title }}{% if a.job.over %} (closed){% endif %}</p>
                 <div class="nx-app-job-meta"><i data-lucide="map-pin"></i><span>{{ a.job.location }}</span><b>•</b><span>{{ a.job.type }}</span><b>•</b><span>{{ a.job.mode }}</span></div>
               </div>
               <div class="nx-app-status-col">

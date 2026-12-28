@@ -171,7 +171,7 @@
 {% block scripts %}
 <script type="application/json" id="resume-data">{{ {'shown': shown, 'profile': from_profile, 'edited': edited}|tojson }}</script>
 <script src="{{ url_for('static', filename='js/resume-studio.js') }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}">
   // Saved CV file
   (function () {
     const input = document.getElementById('cv-file');

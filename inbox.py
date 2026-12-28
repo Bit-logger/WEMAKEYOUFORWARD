@@ -17,7 +17,7 @@ import security
 import seeker_store
 import settings_store
 from account import ROLES, signed_in
-from db import get_db
+from db import get_db, schema_missing
 
 log = logging.getLogger(__name__)
 bp = Blueprint("inbox", __name__)
@@ -96,7 +96,8 @@ def notifications(role, me):
         for kind in {r["kind"] for r in rows if not r["read_at"]}:
             _mark_read(role, me["id"], kind=kind)
     except Exception as exc:
-        log.warning("Notifications not available (%s)", type(exc).__name__)
+        if not schema_missing(exc):                         # before migration_008 there are none; an outage is an error
+            raise
         rows = []
     return render_template("inbox/notifications.html", role=role, rows=rows)
 
@@ -179,7 +180,8 @@ def messages(role, me):
         latest = {m["application_id"]: m for m in _messages(list(people))}
         unread = {r["link"] for r in _unread(role, me["id"]).eq("kind", "message").execute().data or []}
     except Exception as exc:
-        log.warning("Messages not available (%s)", type(exc).__name__)
+        if not schema_missing(exc):
+            raise
         latest, unread = {}, set()
     rows = [{**people[i], "id": i, "last": m, "unread": conversation_link(role, i) in unread}
             for i, m in sorted(latest.items(), key=lambda item: -item[1]["id"])]

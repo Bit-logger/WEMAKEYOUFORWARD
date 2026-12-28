@@ -17,6 +17,11 @@
     tooltip.className = 'tour-tooltip';
     overlay.appendChild(spotlight);
     overlay.appendChild(tooltip);
+    tooltip.addEventListener('click', (e) => {
+      const action = e.target.closest('[data-tour]')?.dataset.tour;
+      if (action === 'end') end();
+      else if (action) advance(action === 'next' ? 1 : -1);
+    });
     document.body.appendChild(overlay);
     requestAnimationFrame(() => overlay.classList.add('open'));
   }
@@ -49,10 +54,10 @@
         <p class="font-display font-semibold text-cream mb-1.5">${step.title}</p>
         <p class="text-sm text-cream/65 mb-4 leading-relaxed">${step.text}</p>
         <div class="flex items-center justify-between gap-2">
-          <button onclick="window.__tourEnd()" class="text-xs text-cream/45 hover:text-cream transition-colors">Skip tour</button>
+          <button data-tour="end" class="text-xs text-cream/45 hover:text-cream transition-colors">Skip tour</button>
           <div class="flex gap-2">
-            ${idx > 0 ? `<button onclick="window.__tourStep(-1)" class="btn btn-outline on-dark btn-sm">Back</button>` : ''}
-            <button onclick="window.__tourStep(1)" class="btn btn-accent btn-sm">${idx === steps.length - 1 ? 'Finish' : 'Next'}</button>
+            ${idx > 0 ? `<button data-tour="back" class="btn btn-outline on-dark btn-sm">Back</button>` : ''}
+            <button data-tour="next" class="btn btn-accent btn-sm">${idx === steps.length - 1 ? 'Finish' : 'Next'}</button>
           </div>
         </div>`;
       if (window.lucide) lucide.createIcons();
@@ -73,8 +78,6 @@
     showToast && showToast('Tour finished — explore at your own pace!', { icon: 'compass' });
   }
 
-  window.__tourStep = advance;
-  window.__tourEnd = end;
 
   window.startWebsiteTour = function () {
     const tourSteps = window.JOBFLEX_TOUR_STEPS || window.NEXORA_TOUR_STEPS;

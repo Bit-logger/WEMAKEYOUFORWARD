@@ -10,6 +10,7 @@ import io
 import logging
 import re
 import secrets
+import time
 import zipfile
 from datetime import datetime, timezone
 from xml.etree import ElementTree as ET
@@ -24,6 +25,8 @@ TABLE = "seeker_cvs"
 MAX_BYTES = 5 * 1024 * 1024
 MAX_XML_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 60
+PDF_SECONDS = 8                      # reading a normal CV takes well under a second
+PDF_PARTS = 150_000                  # drawing instructions on one page; a full page of text has a few thousand
 LINK_SECONDS = 60
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MIME = {"pdf": "application/pdf", "docx": DOCX, "txt": "text/plain"}
@@ -104,11 +107,26 @@ def extract_text(raw, filename):
 
 
 def _pdf_text(raw):
+    """Text of a PDF, also for the bulk job upload. A tiny file can be built to need minutes of work, so the work is
+    limited: past the limit the file is refused, never read in part."""
     import pypdf
-    reader = pypdf.PdfReader(io.BytesIO(raw))
-    if reader.is_encrypted:
-        raise CVUnreadable("This PDF is password protected. Remove the password and upload it again.")
-    return "\n".join(page.extract_text() or "" for page in reader.pages[:MAX_PAGES])
+    until = time.monotonic() + PDF_SECONDS
+
+    def check(*_):
+        if time.monotonic() > until:
+            raise CVError("This PDF is too complicated to read. Save it again from Word, or upload a Word file.")
+    limits = dict(stream_parsing_work_maximum_count=PDF_PARTS, zlib_maximum_output_length=MAX_XML_BYTES,
+                  lzw_maximum_output_length=MAX_BYTES, run_length_maximum_output_length=MAX_XML_BYTES)
+    with pypdf.apply_configuration(**limits):
+        reader = pypdf.PdfReader(io.BytesIO(raw))
+        if reader.is_encrypted:
+            raise CVUnreadable("This PDF is password protected. Remove the password and upload it again.")
+        pages = []
+        for page in reader.pages[:MAX_PAGES]:
+            check()
+            pages.append(page.extract_text(visitor_operand_before=check) or "")
+        check()
+    return "\n".join(pages)
 
 
 def _docx_text(raw):

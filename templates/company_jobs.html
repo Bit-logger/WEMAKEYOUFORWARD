@@ -133,7 +133,7 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/company-reviews.js') }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
     "use strict";
 

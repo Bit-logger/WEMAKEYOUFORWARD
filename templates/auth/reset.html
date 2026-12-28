@@ -27,7 +27,7 @@
 {% block scripts %}
 {{ super() }}
 {% if not invalid %}
-<script>
+<script nonce="{{ csp_nonce() }}">
   // Supabase puts the one-time login after the # in the link, which browsers never send to a server.
   // Move it into the form and remove it from the address bar and history straight away.
   (function () {

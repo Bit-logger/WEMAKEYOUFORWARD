@@ -310,10 +310,10 @@
     {{ side_link(url_for('salary_guide_page'), 'circle-dollar-sign', 'Salary Guide', ep == 'salary_guide_page') }}
     {% if current_role == 'admin' %}{{ side_link(url_for('admin'), 'shield-check', 'Admin', ep == 'admin') }}{% endif %}
     <div class="nx-side-divider"></div>
-    <p class="px-3 pt-1 pb-1 text-[11px] uppercase tracking-wider text-cream/35 font-semibold">Job seekers</p>
+    <p class="px-3 pt-1 pb-1 text-[11px] uppercase tracking-wider text-cream/60 font-semibold">Job seekers</p>
     {{ side_link(url_for('seeker.login'), 'log-in', 'Job seeker login') }}
     {{ side_link(url_for('seeker.register'), 'user-plus', 'Create free account') }}
-    <p class="px-3 pt-3 pb-1 text-[11px] uppercase tracking-wider text-cream/35 font-semibold">Employers</p>
+    <p class="px-3 pt-3 pb-1 text-[11px] uppercase tracking-wider text-cream/60 font-semibold">Employers</p>
     {{ side_link(url_for('employer.login'), 'briefcase', 'Employer login') }}
     {{ side_link(url_for('employer.register'), 'building', 'Employer register') }}
   </nav>
@@ -340,6 +340,8 @@
     <a href="{{ url_for('jobs') }}" class="hover:text-mint">Jobs</a>
     <a href="{{ url_for('companies') }}" class="hover:text-mint">Companies</a>
     <a href="{{ url_for('contact') }}" class="hover:text-mint">Contact</a>
+    <a href="{{ url_for('terms') }}" class="hover:text-mint">Terms</a>
+    <a href="{{ url_for('refunds') }}" class="hover:text-mint">Refunds</a>
   </span>
 </footer>
 {% else %}
@@ -373,10 +375,11 @@
         <li><a href="{{ url_for('contact') }}" class="hover:text-mint transition-colors">Contact</a></li>
         <li><a href="{{ url_for('privacy') }}" class="hover:text-mint transition-colors">Privacy Policy</a></li>
         <li><a href="{{ url_for('terms') }}" class="hover:text-mint transition-colors">Terms of Service</a></li>
+        <li><a href="{{ url_for('refunds') }}" class="hover:text-mint transition-colors">Refund Policy</a></li>
       </ul>
     </div>
   </div>
-  <div class="border-t border-white/10 py-5 text-center text-xs text-cream/35">© {{ this_year }} {{ contact_text.company }} (ACN {{ contact_text.acn }}). All rights reserved.</div>
+  <div class="border-t border-white/10 py-5 text-center text-xs text-cream/35">© {{ this_year }} {{ contact_text.company }} (ACN {{ contact_text.acn }}{% if contact_text.abn %}, ABN {{ contact_text.abn }}{% endif %}). All rights reserved.</div>
 </footer>
 {% endif %}
 {% endblock %}

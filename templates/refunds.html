@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Refund Policy — JOBFLEX{% endblock %}
+{% block description %}When JOBFLEX refunds a job post, and how to ask for it.{% endblock %}
+{% block content %}
+{% from "_legal.html" import legal_sections %}
+{% set legal = site_text("refunds") %}
+
+<div class="max-w-4xl mx-auto px-5 md:px-8 py-10 md:py-16">
+  <div class="mb-10 text-center md:text-left">
+    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-soft text-indigo text-xs font-semibold uppercase tracking-wider mb-3">
+      Legal & Compliance
+    </div>
+    <h1 class="font-display text-3xl md:text-4xl font-bold text-cream">Refund Policy</h1>
+    <p class="text-sm text-cream/60 mt-2">{{ legal.subtitle }}</p>
+  </div>
+
+  <div class="card p-8 md:p-12 space-y-8 text-ink/80 text-sm leading-relaxed">
+    {{ legal_sections(legal.sections) }}
+  </div>
+</div>
+
+{% endblock %}

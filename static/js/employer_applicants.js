@@ -47,7 +47,9 @@
     openModal(modal);
   }
 
-  window.cancelMove = (modal) => { closeModal(modal); resetSelects(); };
+  document.querySelectorAll('[data-cancel-move]').forEach((el) => {
+    el.addEventListener('click', () => { closeModal(el.dataset.cancelMove); resetSelects(); });
+  });
 
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   byId('interview-zone').textContent = zone;

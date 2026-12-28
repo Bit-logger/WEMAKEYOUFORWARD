@@ -1,10 +1,11 @@
 """Saved searches and job alerts: one saved search is both. A frequency other than "off" turns it into an alert.
 
-There is no separate scheduler: run_due() starts after jobs are published and, at most every 15 minutes per server
-process, after an ordinary page view. Claiming each alert in the database stops two servers sending it twice.
+run_due() starts after jobs are published and every 15 minutes: gunicorn.conf.py starts keep_checking() in each server
+process, and without gunicorn an ordinary page view starts the check. Claiming each alert in the database stops two servers sending it twice.
 """
 import logging
 import re
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
@@ -54,6 +55,13 @@ def title_matches(keywords, title):
                or (w is wanted[-1] and any(t.startswith(w) for t in words)) for w in wanted)
 
 
+def keywords_match(keywords, job):
+    """A search finds a job by its title, by its company, or by one of its skills ("Python", "customer service")."""
+    wanted = _norm(keywords)
+    return title_matches(keywords, job["title"]) or wanted in map(_norm, job["tags"]) \
+        or set(wanted.split()) <= set(_norm(job["company"]).split())
+
+
 def place_words(location, mode=""):
     """The words a job's place can be found by, with both names of an Australian state."""
     place = f" {_norm(location)} "
@@ -74,7 +82,7 @@ def place_matches(wanted, location, mode=""):
 def matches(search, job):
     """The same rules as the Discover Jobs page (discover-jobs-reference.js)."""
     f = search.get("filters") or {}
-    if not title_matches(search.get("keywords"), job["title"]):
+    if not keywords_match(search.get("keywords"), job):
         return False
     if not place_matches(search.get("location"), job["location"], job["mode"]):
         return False
@@ -175,6 +183,17 @@ def check_soon(resp=None):
     if time.monotonic() - _last_check["at"] > CHECK_EVERY:
         start()
     return resp
+
+
+def keep_checking(app, pause=60):
+    """Alerts and notices about ending jobs also go out when nobody opens a page."""
+    def loop():
+        while True:
+            time.sleep(pause)
+            with app.app_context():
+                if app.config["SUPABASE_CONFIGURED"]:
+                    check_soon()
+    threading.Thread(target=loop, daemon=True, name="job-alerts").start()
 
 
 def start():

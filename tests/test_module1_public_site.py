@@ -9,7 +9,7 @@ import au_time
 import job_alerts
 from tests import conftest
 
-PUBLIC = ("/", "/jobs", "/companies", "/salary-guide", "/career-resources", "/contact", "/privacy", "/terms")
+PUBLIC = ("/", "/jobs", "/companies", "/salary-guide", "/career-resources", "/contact", "/privacy", "/terms", "/refund-policy")
 
 
 class PlaceSearchTests(unittest.TestCase):
@@ -79,10 +79,9 @@ class PublicPageTests(unittest.TestCase):
 
     def test_home_search_boxes_have_names(self):
         html = self.text("/")
-        self.assertIn('aria-label="Job title"', html)
+        self.assertIn('aria-label="Job title, skill or company"', html)
         self.assertIn('aria-label="Location"', html)
         self.assertNotIn(">1 roles<", html)
-        self.assertNotIn("skill or company, and narrow", html)      # the search looks at job titles only
 
     def test_the_jobs_page_uses_the_same_state_names_as_the_alerts(self):
         self.assertIn('"nsw": "new south wales"', self.text("/jobs"))

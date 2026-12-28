@@ -23,6 +23,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 import au_time
+import cv_files
 import data
 import price_plans
 
@@ -461,14 +462,11 @@ def parse_job_docx(raw_bytes, max_jobs=None) -> dict:
 # ------------------------------------------------------------------- PDF --
 def parse_job_pdf(raw_bytes, max_jobs=None) -> dict:
     try:
-        from pypdf import PdfReader
-        reader = PdfReader(io.BytesIO(raw_bytes))
-        if reader.is_encrypted:
-            return _fail("This PDF is password protected. Remove the password and upload it again.")
-        pages = [(page.extract_text() or "") for page in reader.pages[:60]]
+        text = cv_files._pdf_text(raw_bytes)
+    except cv_files.CVError as exc:
+        return _fail(str(exc))
     except Exception:
         return _fail("This PDF could not be read. Export it again from Word or upload the Excel template.")
-    text = "\n".join(pages)
     if not text.strip():
         return _fail("No text was found in this PDF (scanned image?). Upload a text PDF, Word or Excel file.")
     return parse_key_value_text(text, max_jobs, "pdf")

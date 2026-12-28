@@ -55,7 +55,7 @@ JOB_CURRENCY = "aud"          # job posts are always charged in Australian dolla
 # payments.status while a payment is being applied: "processing:<unix time>", then "paid" or "failed".
 WAIT_SECONDS = 5              # the webhook and the success page usually arrive together: let the first one finish
 STALE_SECONDS = 300           # "processing" for longer than this means that worker died; another may take over
-
+STRIPE_TIMEOUT = 10           # seconds per attempt; Stripe's own default of 80 is longer than a visitor or Azure waits
 
 
 # ------------------------------------------------------------------ config --
@@ -89,6 +89,8 @@ def _stripe():
     import stripe                       # imported lazily so the app still starts without the package
     stripe.api_key = secret_key()
     stripe.max_network_retries = 2
+    if stripe.default_http_client is None:      # kept for the life of the process, so connections are used again
+        stripe.default_http_client = stripe.new_default_http_client(timeout=STRIPE_TIMEOUT)
     return stripe
 
 
@@ -155,7 +157,7 @@ class NotApplied(Exception):
     """A paid session could not be applied (yet). Stripe must send it again."""
 
 
-APPLIED = ("paid", "refunded", "part_refunded")
+APPLIED = ("paid", "refunded", "part_refunded", "disputed")
 _DETAILS = ("payment_intent", "confirmed_by", "description", "quantity", "updated_at")     # migration_008_admin_control
 
 
@@ -423,6 +425,25 @@ def record_refund(charge):
         log.error("Refund not recorded - run supabase/migration_008_admin_control.sql")
 
 
+def record_dispute(dispute, closed):
+    """The customer asked their bank for the money back. While the bank decides the payment is "disputed"; afterwards it
+    is refunded (we lost) or paid again. The answer to the bank is given in Stripe; the ad is left for the admin."""
+    pi = _intent_id(dispute)
+    row = _by_intent(pi) if pi else None
+    if not row:
+        log.warning("Dispute for a payment that is not in the list")
+        return
+    sid, back = row["stripe_session_id"], row.get("refunded_amount") or 0
+    if not closed:
+        if row["status"] != "refunded":
+            _update_payment(sid, status="disputed")
+    elif dispute.get("status") == "lost" and row["status"] in ("disputed", "paid"):      # not when Stripe says it twice
+        back = min(float(row["amount"]), float(Decimal(int(dispute.get("amount") or 0)) / 100) + float(back))
+        _update_payment(sid, status="refunded" if back >= float(row["amount"]) else "part_refunded", refunded_amount=back)
+    elif row["status"] == "disputed":
+        _update_payment(sid, status="part_refunded" if back else "paid")
+
+
 # --------------------------------------------------------- create sessions --
 def _terms(kind, pkg, cur, **owner):
     """Metadata for Checkout: who buys what, at the price and for the days shown now. Read back by fulfill()."""
@@ -431,31 +452,72 @@ def _terms(kind, pkg, cur, **owner):
             **{k: str(val) for k, val in owner.items()}}
 
 
-def _other_open_pages(employer, job_ids, terms):
-    """The same job must not be paid twice from two tabs. Returns (address of a payment page that is still open for
-    exactly these jobs at these terms, id of the last other page with one of these jobs, which is closed here)."""
-    url = closed = ""
+def _pages(employer_id, job_ids=None, days=1, **which):
+    """(Checkout Session, ids of its jobs) for this employer's payment pages, newest first; job_ids: only for these.
+    which: Stripe's own filters. A page closes by itself after 1 day."""
+    for cs in _stripe().checkout.Session.list(created={"gte": int(time.time()) - days * 86400},
+                                              limit=100, **which).auto_paging_iter():
+        cs = _plain(cs)
+        md = dict(cs.get("metadata") or {})
+        theirs = set(parse_job_ids(md.get("job_ids") or md.get("job_id") or ""))
+        if md.get("employer_id") == str(employer_id) and (job_ids is None or theirs & set(job_ids)):
+            yield cs, theirs
+
+
+def close_pages(employer_id, job_ids=None):
+    """These jobs are about to be deleted: nobody may pay for them any more."""
+    if not enabled():
+        return
     try:
-        api = _stripe().checkout.Session
-        for cs in api.list(status="open", created={"gte": int(time.time()) - 86400}, limit=100).auto_paging_iter():
-            cs = _plain(cs)
-            md = dict(cs.get("metadata") or {})
-            theirs = set(parse_job_ids(md.get("job_ids") or md.get("job_id") or ""))
-            if md.get("employer_id") != str(employer["id"]) or not theirs & set(job_ids):
+        for cs, _jobs in list(_pages(employer_id, job_ids, status="open")):
+            _stripe().checkout.Session.expire(cs["id"])
+    except Exception as exc:                    # the admin's payment list shows a payment without a job
+        log.warning("Open payment pages could not be closed (%s)", type(exc).__name__)
+
+
+def _earlier_pages(employer, job_ids, terms):
+    """The same job must not be paid twice. Returns (address of a payment page that is still open for exactly these jobs
+    at these terms, id of the newest page with one of these jobs that is closed, the pages that were paid).
+    Other open pages with one of these jobs are closed here."""
+    url, closed, paid = "", "", []
+    # Only this customer's pages: without the email Stripe would send every sale of the website.
+    mine = {"customer_details": {"email": employer["email"]}} if employer.get("email") else {}
+    try:
+        for cs, theirs in list(_pages(employer["id"], job_ids, days=3, **mine)):
+            if cs.get("status") == "complete":
+                if cs.get("payment_status") == "paid":
+                    paid.append(cs)
                 continue
-            same = all(md.get(key) == terms[key] for key in ("package", "unit", "days", "featured", "currency"))
-            if theirs == set(job_ids) and same and cs.get("url") and not url:
+            same = all(cs["metadata"].get(key) == terms[key] for key in ("package", "unit", "days", "featured", "currency"))
+            if cs.get("status") == "open" and theirs == set(job_ids) and same and cs.get("url") and not url:
                 url = cs["url"]
-            else:
-                api.expire(cs["id"])
-                closed = cs["id"]
+                continue
+            if cs.get("status") == "open":
+                _stripe().checkout.Session.expire(cs["id"])
+            closed = closed or cs["id"]
     except Exception as exc:                    # paying must stay possible
-        log.warning("Open payment pages could not be checked (%s)", type(exc).__name__)
-    return url, closed
+        log.warning("Earlier payment pages could not be checked (%s)", type(exc).__name__)
+    return url, closed, paid
+
+
+def _money_kept(cs):
+    """False when this sale was refunded: Stripe keeps calling the Checkout Session "paid" after a refund."""
+    pi = _intent_id(cs)
+    charge = _plain(_stripe().PaymentIntent.retrieve(pi, expand=["latest_charge"])).get("latest_charge") if pi else None
+    return bool(charge) and not charge.get("amount_refunded")
 
 
 def _payment_page(employer, job_ids, pkg, create):
-    url, closed = _other_open_pages(employer, job_ids, _terms(KIND_JOB, pkg, JOB_CURRENCY))
+    """Where the browser goes to pay. An earlier payment for one of these jobs that never reached this website (its webhook
+    failed and the customer closed the tab) is applied now, instead of charging the customer a second time."""
+    url, closed, paid = _earlier_pages(employer, job_ids, _terms(KIND_JOB, pkg, JOB_CURRENCY))
+    for cs in paid:
+        if (_payment_row(cs["id"]) or {}).get("status") in APPLIED or not _money_kept(cs):
+            continue
+        if not fulfill(cs)[0]:
+            raise NotApplied("an earlier payment is not applied yet")
+        flash("We found your earlier payment and applied it. You were not charged again.", "success")
+        return url_for("employer_dashboard")
     return url or create(closed).url
 
 
@@ -521,6 +583,8 @@ def cannot_pay(job):
         return None
     if job.get("status") == "Approved":
         return "This job is already live. You can add more days in its last week."
+    if job.get("can_reopen"):
+        return "The paid time of this job is not over. Open it again on your dashboard."
     return "This job was stopped or is being checked by JOBFLEX, so it can't be paid for right now. Please contact us."
 
 
@@ -642,7 +706,9 @@ def webhook():
         return jsonify({"ok": False}), 400
     try:
         event = _stripe().Webhook.construct_event(payload, sig, secret)     # verifies HMAC + timestamp tolerance
-    except Exception:
+    except Exception as exc:
+        log.warning("Stripe message refused (%s). If Stripe sent it, STRIPE_WEBHOOK_SECRET belongs to another webhook "
+                    "or to the other mode (test/live)", type(exc).__name__)
         return jsonify({"ok": False}), 400
     try:
         _handle_event(event["type"], _plain(event["data"]["object"]))
@@ -654,7 +720,25 @@ def webhook():
 
 # Events to tick in Stripe -> Developers -> Webhooks (docs/ADMIN_CONTROL.md)
 WEBHOOK_EVENTS = ("checkout.session.completed", "checkout.session.async_payment_succeeded",
-                  "checkout.session.async_payment_failed", "payment_intent.payment_failed", "charge.refunded")
+                  "checkout.session.async_payment_failed", "payment_intent.payment_failed", "charge.refunded",
+                  "charge.dispute.created", "charge.dispute.closed")
+
+
+def webhook_problem(base):
+    """What is wrong with the webhook in the Stripe account of our key, or None. Test and live mode have separate
+    webhooks, so one that worked in test mode does not exist after the change to live keys."""
+    address = f"{base.rstrip('/')}/stripe/webhook"
+    try:
+        ours = [e for e in map(_plain, _stripe().WebhookEndpoint.list(limit=100).auto_paging_iter())
+                if e.get("url") == address and e.get("status") == "enabled"]
+    except Exception as exc:                    # e.g. a restricted key without this permission
+        log.warning("Stripe webhooks could not be read (%s)", type(exc).__name__)
+        return "Stripe did not show its webhooks, so this could not be checked. Look in Stripe under Developers, Webhooks."
+    if not ours:
+        return f"The Stripe account of this key has no active webhook for {address}. Add it, then set its secret."
+    ticked = set(ours[0].get("enabled_events") or [])
+    missing = [] if "*" in ticked else [e for e in WEBHOOK_EVENTS if e not in ticked]
+    return f"The webhook in Stripe does not send: {', '.join(missing)}. Tick these events." if missing else None
 
 
 def _handle_event(kind, obj):
@@ -668,3 +752,5 @@ def _handle_event(kind, obj):
         record_failure(obj.get("id"), obj.get("metadata") or {}, obj.get("amount"), obj.get("currency"))
     elif kind == "charge.refunded":
         record_refund(obj)
+    elif kind in ("charge.dispute.created", "charge.dispute.closed"):
+        record_dispute(obj, closed=kind.endswith("closed"))

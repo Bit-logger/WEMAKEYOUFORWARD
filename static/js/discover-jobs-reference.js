@@ -11,7 +11,7 @@
   const fmt = value => Number(value || 0).toLocaleString('en-AU');
   const postedLabel = days => Number(days) <= 0 ? 'Today' : Number(days) === 1 ? '1 day ago' : Number(days) < 7 ? `${days} days ago` : Number(days) < 14 ? '1 week ago' : `${Math.floor(Number(days) / 7)} weeks ago`;
   const TYPING_PAUSE = 300;                 // search once, this many ms after the last key
-  /* ---- search by role name: the same rules as the job alerts (title_matches in job_alerts.py) ---- */
+  /* ---- search by role name, skill or company: the same rules as the job alerts (keywords_match in job_alerts.py) ---- */
   const norm = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9+#.\s]/g, ' ').replace(/\s+/g, ' ').trim();
   const tokens = text => norm(text).split(' ').filter(Boolean);
   const SYNONYMS = opts.synonyms || {};     // the same list the job alerts use (job_alerts.py)
@@ -36,7 +36,13 @@
   function relevance(job) {
     const toks = tokens(state.keyword);
     if (!toks.length) return 0;
-    const title = norm(job.title);
+    const inTitle = titleScore(toks, norm(job.title));
+    if (inTitle >= 0) return 10 + inTitle;                                  // titles first
+    if ((job.tags || []).some(tag => norm(tag) === toks.join(' '))) return 5;
+    const company = tokens(job.company);
+    return toks.every(tok => company.includes(tok)) ? 5 : -1;
+  }
+  function titleScore(toks, title) {
     let total = 0;
     for (let i = 0; i < toks.length; i++) { const sc = tokenScore(title, toks[i], i === toks.length - 1); if (!sc) return -1; total += sc; }
     if (title.includes(toks.join(' '))) total += 5;   // exact phrase in the title
@@ -98,8 +104,8 @@
         <span><i data-lucide="clock-3"></i>${escapeHtml(postedLabel(job.posted_days_ago))}</span>
       </div>
       <div class="nx-discover-job-actions">
-        ${isEmployer ? viewBtn : ''}${isEmployer ? '' : `<button type="button" class="nx-discover-save-button ${isSaved ? 'is-saved' : ''}" data-save-btn="${id}" onclick="nxDiscoverSave(${id}, this)"><i data-lucide="bookmark" ${isSaved ? 'fill="currentColor"' : ''}></i><span data-save-label>${isSaved ? 'Saved' : 'Save'}</span></button>`}
-        ${showQuickApply ? (isApplied ? '<button type="button" class="nx-discover-apply-button" disabled>Applied</button>' : `<button type="button" class="nx-discover-apply-button" data-apply="${id}" onclick="nxDiscoverApply(${id}, this)">Apply Now <i data-lucide="arrow-right"></i></button>`) : ''}
+        ${isEmployer ? viewBtn : ''}${isEmployer ? '' : `<button type="button" class="nx-discover-save-button ${isSaved ? 'is-saved' : ''}" data-save-btn="${id}"><i data-lucide="bookmark" ${isSaved ? 'fill="currentColor"' : ''}></i><span data-save-label>${isSaved ? 'Saved' : 'Save'}</span></button>`}
+        ${showQuickApply ? (isApplied ? '<button type="button" class="nx-discover-apply-button" disabled>Applied</button>' : `<button type="button" class="nx-discover-apply-button" data-apply="${id}">Apply Now <i data-lucide="arrow-right"></i></button>`) : ''}
       </div>
     </article>`;
   }
@@ -190,8 +196,11 @@
     render();
   }
 
-  window.nxDiscoverSave = id => window.toggleSaveJob(id);
-  window.nxDiscoverApply = (id, button) => window.quickApply(id, button);
+  document.addEventListener('click', event => {
+    const save = event.target.closest('[data-save-btn]'), apply = event.target.closest('[data-apply]');
+    if (save) window.toggleSaveJob(Number(save.dataset.saveBtn));
+    if (apply) window.quickApply(Number(apply.dataset.apply), apply);
+  });
 
   async function createAlert() {
     const result = await seekerPost('/api/seeker/searches', { keywords: state.keyword, location: state.location,

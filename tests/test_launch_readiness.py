@@ -1,7 +1,7 @@
 """Launch readiness: testing shortcuts switch off in production, health check, real revenue chart data."""
 import os
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 from unittest import mock
 
 from dotenv import load_dotenv
@@ -73,8 +73,9 @@ class ProductionModeTests(unittest.TestCase):
         with mock.patch.object(job_store, "get_db", side_effect=RuntimeError("down")):
             with self.assertRaises(db.Unavailable):
                 job_store._load_jobs()
-            self.assertEqual(job_store.reports(), [])
-            self.assertEqual(job_store.platform_stats(), {"total_users": 0, "employers": 0, "revenue_month": 0})
+            for numbers in (job_store.reports, job_store.platform_stats, job_store.revenue_by_month):
+                with self.assertRaises(RuntimeError):           # an error page (503), never a made-up zero
+                    numbers()
 
     def test_sample_jobs_are_hidden(self):
         rows = [{"id": 1, "is_demo": True, "status": "Approved"}, {"id": 2, "is_demo": False, "status": "Approved"}]
@@ -125,17 +126,9 @@ class RevenueTrendTests(unittest.TestCase):
         self.assertEqual(sum(v for _, v in trend), 87)
 
     def test_months_roll_over_the_year(self):
-        class Jan(date):
-            @classmethod
-            def today(cls):
-                return cls(2027, 1, 15)
-        with mock.patch.object(job_store, "date", Jan), \
+        with mock.patch.object(job_store, "_now", return_value=datetime(2027, 1, 15, tzinfo=timezone.utc)), \
                 mock.patch.object(job_store, "get_db", return_value=self._fake_orders([])):
             self.assertEqual([m for m, _ in job_store.revenue_by_month()], ["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"])
-
-    def test_database_error_gives_zero_not_fake_numbers(self):
-        with mock.patch.object(job_store, "get_db", side_effect=RuntimeError("down")):
-            self.assertTrue(all(v == 0 for _, v in job_store.revenue_by_month()))
 
 
 if __name__ == "__main__":

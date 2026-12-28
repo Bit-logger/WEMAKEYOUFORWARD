@@ -43,7 +43,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 // Open at the newest message, and do not send the same message twice on a double click.
 document.getElementById('reply').scrollIntoView({ block: 'end' });
 document.querySelector('form#reply')?.addEventListener('submit', (e) => { e.target.querySelector('[type="submit"]').disabled = true; });

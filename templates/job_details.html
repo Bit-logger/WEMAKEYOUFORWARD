@@ -10,7 +10,7 @@
     <div class="min-w-0">
       {% if job.status != 'Approved' %}
       <p class="card p-4 mb-6 text-sm font-medium text-navy" role="status">
-        {% if job.status == 'Expired' %}This job has closed and no longer accepts applications.{% else %}Only you can see this page. The job is not live yet (status: {{ job.status }}).{% endif %}
+        {% if job.over %}This job has closed and no longer accepts applications.{% else %}Only you can see this page. The job is not live yet (status: {{ job.status }}).{% endif %}
       </p>
       {% endif %}
       <!-- Header card -->
@@ -39,14 +39,14 @@
             <button data-save-btn="{{ job.id }}" class="btn btn-outline {{ 'is-saved' if is_saved else '' }}">
               <i data-lucide="bookmark" class="w-4 h-4" {{ "fill='currentColor'" if is_saved else '' }}></i><span data-save-label>{{ 'Saved' if is_saved else 'Save Job' }}</span>
             </button>
-            {% if job.status == 'Expired' %}
+            {% if job.over %}
             <button class="btn btn-outline" disabled>Closed</button>
             {% elif demo_role == 'employer' %}
             <button class="btn btn-outline" disabled title="Employers can't apply to jobs">Employer account</button>
             {% elif has_applied %}
             <button class="btn btn-primary" disabled><i data-lucide="check" class="w-4 h-4"></i>Applied</button>
             {% elif seeker_user %}
-            <button class="btn btn-accent" data-open-apply onclick="openModal('apply-modal')"><i data-lucide="send" class="w-4 h-4"></i>Apply Now</button>
+            <button class="btn btn-accent" data-open-apply data-open-modal="apply-modal"><i data-lucide="send" class="w-4 h-4"></i>Apply Now</button>
             {% else %}
             <a class="btn btn-accent" href="{{ url_for('seeker.login', next=request.path) }}"><i data-lucide="send" class="w-4 h-4"></i>Log in to apply</a>
             {% endif %}
@@ -133,7 +133,7 @@
 
       {% if demo_role != 'employer' and job.status == 'Approved' %}
       {% if seeker_user %}
-      <button type="button" class="btn btn-ghost btn-sm text-cream/60" onclick="openModal('report-modal')"><i data-lucide="flag" class="w-4 h-4"></i>Report this job</button>
+      <button type="button" class="btn btn-ghost btn-sm text-cream/60" data-open-modal="report-modal"><i data-lucide="flag" class="w-4 h-4"></i>Report this job</button>
       {% else %}
       <a class="btn btn-ghost btn-sm text-cream/60" href="{{ url_for('seeker.login', next=request.path) }}"><i data-lucide="flag" class="w-4 h-4"></i>Report this job</a>
       {% endif %}
@@ -143,12 +143,12 @@
 </div>
 
 <!-- Apply modal -->
-<div class="nx-overlay" id="apply-modal-overlay" onclick="closeModal('apply-modal')"></div>
-<div class="nx-modal card p-0" id="apply-modal">
+<div class="nx-overlay" id="apply-modal-overlay" data-close-modal="apply-modal"></div>
+<div class="nx-modal card p-0" id="apply-modal" role="dialog" aria-modal="true" aria-labelledby="apply-title">
   <div id="apply-modal-body">
     <div class="p-6 border-b border-grey-line flex items-center justify-between">
-      <h3 class="font-display font-semibold text-lg text-navy">Apply for {{ job.title }}</h3>
-      <button aria-label="Close" onclick="closeModal('apply-modal')" class="btn btn-ghost btn-sm !px-2"><i data-lucide="x" class="w-5 h-5"></i></button>
+      <h3 id="apply-title" class="font-display font-semibold text-lg text-navy">Apply for {{ job.title }}</h3>
+      <button aria-label="Close" data-close-modal="apply-modal" class="btn btn-ghost btn-sm !px-2"><i data-lucide="x" class="w-5 h-5"></i></button>
     </div>
     <div class="p-6 space-y-4">
       <div class="flex items-center gap-3 p-3 bg-cream-dim rounded-xl">
@@ -182,7 +182,7 @@
       </div>
     </div>
     <div class="p-6 border-t border-grey-line flex justify-end gap-2">
-      <button onclick="closeModal('apply-modal')" class="btn btn-outline">Cancel</button>
+      <button data-close-modal="apply-modal" class="btn btn-outline">Cancel</button>
       <button id="submit-app-btn" data-job-id="{{ job.id }}" class="btn btn-accent">Submit Application</button>
     </div>
   </div>
@@ -190,12 +190,12 @@
 
 {% if seeker_user and job.status == 'Approved' %}
 <!-- Report modal -->
-<div class="nx-overlay" id="report-modal-overlay" onclick="closeModal('report-modal')"></div>
+<div class="nx-overlay" id="report-modal-overlay" data-close-modal="report-modal"></div>
 <div class="nx-modal card p-0" id="report-modal" role="dialog" aria-modal="true" aria-labelledby="report-title">
   <form id="report-form" data-job-id="{{ job.id }}">
     <div class="p-6 border-b border-grey-line flex items-center justify-between">
       <h3 id="report-title" class="font-display font-semibold text-lg text-navy">Report this job</h3>
-      <button type="button" onclick="closeModal('report-modal')" class="btn btn-ghost btn-sm !px-2" aria-label="Close"><i data-lucide="x" class="w-5 h-5"></i></button>
+      <button type="button" data-close-modal="report-modal" class="btn btn-ghost btn-sm !px-2" aria-label="Close"><i data-lucide="x" class="w-5 h-5"></i></button>
     </div>
     <div class="p-6 space-y-4">
       <div>
@@ -212,7 +212,7 @@
       </div>
     </div>
     <div class="p-6 border-t border-grey-line flex justify-end gap-2">
-      <button type="button" onclick="closeModal('report-modal')" class="btn btn-outline">Cancel</button>
+      <button type="button" data-close-modal="report-modal" class="btn btn-outline">Cancel</button>
       <button type="submit" class="btn btn-primary">Send report</button>
     </div>
   </form>
@@ -221,8 +221,9 @@
 {% endblock %}
 
 {% block scripts %}
-<script id="job-meta" type="application/json">{"company": {{ job.company|tojson }}, "appsUrl": {{ url_for('seeker.applications')|tojson }}}</script>
-<script>
+{% if google_job %}<script type="application/ld+json">{{ google_job|tojson }}</script>
+{% endif %}<script id="job-meta" type="application/json">{"company": {{ job.company|tojson }}, "appsUrl": {{ url_for('seeker.applications')|tojson }}}</script>
+<script nonce="{{ csp_nonce() }}">
 async function submitApplication(jobId) {
   const note = document.getElementById('cover-note')?.value || '';
   const answers = [...document.querySelectorAll('[data-answer]')].map((el) =>
@@ -247,7 +248,7 @@ async function submitApplication(jobId) {
       <h3 class="font-display font-semibold text-lg text-navy">Application submitted</h3>
       <p class="text-sm text-ink/60 mt-1.5 max-w-xs mx-auto">${company.innerHTML} will review your application. Track its progress from My Applications.</p>
       <div class="flex justify-center gap-2 mt-6">
-        <button onclick="location.reload()" class="btn btn-outline">Close</button>
+        <button data-page-action="reload" class="btn btn-outline">Close</button>
         <a href="${meta.appsUrl || '/seeker/applications'}" class="btn btn-primary">My Applications</a>
       </div>
     </div>`;
