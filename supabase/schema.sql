@@ -137,6 +137,21 @@ alter table public.admin_reports enable row level security;
 -- If you later access these tables directly from the browser, enable RLS and add explicit policies first.
 
 
+-- Lock-down from the first minute: Supabase gives its public browser key rights on every new table. All reading and
+-- writing goes through the Flask server (service role), which checks who is asking.
+alter table public.employers       enable row level security;
+alter table public.companies       enable row level security;
+alter table public.seekers         enable row level security;
+alter table public.seeker_profiles enable row level security;
+alter table public.seeker_resumes  enable row level security;
+alter table public.applications    enable row level security;
+alter table public.saved_jobs      enable row level security;
+revoke all on all tables    in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
+alter default privileges in schema public revoke all on tables    from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+
+
 -- Employer onboarding policy:
 -- 1) Create/invite the employer in Supabase Dashboard -> Authentication -> Users.
 -- 2) Add the corresponding public.employers row with the same email (do not store a password).
