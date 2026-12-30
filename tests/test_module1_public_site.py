@@ -1,4 +1,5 @@
 """Module 1, the public website: place search, search engine descriptions, year, labels and honest texts."""
+import json
 import re
 import unittest
 from datetime import datetime
@@ -83,8 +84,11 @@ class PublicPageTests(unittest.TestCase):
         self.assertIn('aria-label="Location"', html)
         self.assertNotIn(">1 roles<", html)
 
-    def test_the_jobs_page_uses_the_same_state_names_as_the_alerts(self):
-        self.assertIn('"nsw": "new south wales"', self.text("/jobs"))
+    def test_the_jobs_page_knows_both_names_of_a_state(self):
+        def found(place):
+            return json.loads(re.search(r'"first": (\{.*\}),', self.text(f"/jobs?location={place}"))[1])["total"]
+        self.assertEqual(found("NSW"), found("New+South+Wales"))
+        self.assertGreater(found("NSW"), 0)
 
 
 assert conftest                                                       # cuts every connection to real services

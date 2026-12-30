@@ -36,7 +36,8 @@ def api(client, url, body):
 
 
 def register(mail=MAIL, password=PASSWORD, name="Nina Lee"):
-    return post(APP.test_client(), "/seeker/register", full_name=name, email=mail, password=password)
+    return post(APP.test_client(), "/seeker/register", full_name=name, email=mail, password=password,
+                password_confirm=password)
 
 
 def login(password=PASSWORD, mail=MAIL, role="seeker"):

@@ -72,6 +72,17 @@ def test_unconfirmed_mail_gets_a_new_link(role, mail, monkeypatch):
     assert [s["email"] for s in sent] == [mail]
 
 
+@pytest.mark.parametrize("role, mail, extra", [("employer", "hr@acme.com.au", {}), ("seeker", "me@gmail.com", {"full_name": "Ann Lee"})])
+def test_the_confirmation_link_of_a_new_account_leads_to_its_login(role, mail, extra, monkeypatch):
+    sent = []
+    new = SimpleNamespace(user=SimpleNamespace(email=mail, identities=[{"provider": "email"}]), session=None)
+    auth = SimpleNamespace(auth=SimpleNamespace(sign_up=lambda body: sent.append(body) or new))
+    monkeypatch.setattr("db.get_auth_client", lambda: auth)
+    resp = post(signed_in("nobody"), f"/api/{role}/register", {"email": mail, "password": "green-river-77-boat", **extra})
+    assert resp.status_code in (200, 201), resp.get_json()
+    assert [s["options"]["email_redirect_to"].endswith(f"/{role}/login") for s in sent] == [True]
+
+
 # --------------------------------------------------------------- roles --
 @pytest.mark.parametrize("text, skill, found", [
     ("I know JavaScript", "Java", False), ("Java, SQL", "Java", True), ("REST API design", "REST APIs", True),

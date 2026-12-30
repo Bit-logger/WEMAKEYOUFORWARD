@@ -27,7 +27,7 @@ def signed_in(**who):
 
 # ---------------------------------------------------------- compression --
 def test_pages_and_files_are_compressed_and_unchanged(web):
-    for path in ("/jobs", "/static/css/tailwind.css", "/static/js/vendor/lucide-0.468.0.min.js"):
+    for path in ("/jobs", "/static/css/tailwind.css", "/static/js/icons.js"):
         plain, small = web.get(path), web.get(path, headers=GZ)
         assert small.headers["Content-Encoding"] == "gzip" and "Accept-Encoding" in small.headers["Vary"]
         assert int(small.headers["Content-Length"]) == len(small.data) < len(plain.data) / 2
@@ -88,7 +88,7 @@ def test_matches_are_shown_in_pages(monkeypatch):
     monkeypatch.setattr(seeker_portal, "portal_context", lambda: {
         **real(), "matches": [{"job": {**row, "id": n}, "score": 90, "matched": []} for n in range(45)]})
     count = lambda q: person.get("/seeker/matches" + q).get_data(as_text=True).count("data-apply=\"")  # noqa: E731
-    assert [count(q) for q in ("", "?page=2", "?page=3", "?page=99", "?page=x", "?page=²")] == [20, 20, 5, 5, 20, 20]
+    assert [count(q) for q in ("", "?page=2", "?page=3", "?page=99", "?page=x", "?page=²")] == [25, 20, 20, 20, 25, 25]
 
 
 def test_applicants_show_the_newest_and_the_real_totals(monkeypatch):

@@ -32,9 +32,22 @@ def test_no_template_loads_a_script_from_another_host():
 
 def test_local_files_are_served(client):
     html = client.get("/").get_data(as_text=True)
-    for name in ("css/tailwind.css", "js/vendor/lucide-0.468.0.min.js"):
+    for name in ("css/tailwind.css", "js/icons.js"):
         assert f"/static/{name}" in html
         assert client.get(f"/static/{name}").status_code == 200
+
+
+def test_the_icon_file_has_every_icon_that_is_used():
+    """The same search as tools/css/icons.mjs, which makes the file."""
+    root = TEMPLATES.parent
+    known = set((root / "tools/css/icon-names.txt").read_text("utf8").split())
+    ours = set(re.findall(r'^"([a-z0-9-]+)":', (root / "static/js/icons.js").read_text("utf8"), re.M))
+    files = [*root.glob("*.py"), *TEMPLATES.rglob("*.html"), *(p for p in (root / "static/js").glob("*.js") if p.name != "icons.js")]
+    words = {w for f in files for w in re.findall(r"(?<=['\"`])[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?=['\"`])", f.read_text("utf8"))}
+    used = {w for w in words if re.sub(r"(?:^|-)(\w)", lambda m: m[1].upper(), w) in known}
+    literal = {n for f in files for n in re.findall(r'data-lucide="([a-z0-9-]+)"', f.read_text("utf8"))}
+    assert len(ours) > 100 and literal <= ours
+    assert not used - ours, "run: cd tools/css && npm ci --ignore-scripts && npm run icons"
 
 
 def test_public_policy_allows_only_stripe_as_other_host(client):
@@ -52,7 +65,7 @@ def test_admin_policy_needs_a_nonce(client, path):
 
 
 def test_admin_policy_is_not_used_for_lookalike_addresses(client):
-    assert "js.stripe.com" in script_src(client.get(ADMIN + "x"))
+    assert "https://js.stripe.com" in script_src(client.get(ADMIN + "x"))
 
 
 SCRIPTS = [p for p in (TEMPLATES.parent / "static" / "js").glob("*.js") if p.name != "jobs.js"]        # jobs.js: no page uses it

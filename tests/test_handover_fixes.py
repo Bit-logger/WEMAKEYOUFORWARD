@@ -1,4 +1,5 @@
 """Regression tests for the problems found in the handover audit of 28 December 2026."""
+import io
 import pathlib
 import re
 import time
@@ -6,6 +7,7 @@ import zlib
 
 import httpx
 import pytest
+from openpyxl import load_workbook
 
 import app as app_module
 import auth_common
@@ -130,6 +132,12 @@ def test_disputed_payment(stripe_on, fake_db, admin, result, status, back):
     assert (row["status"], row["refunded_amount"]) == (status, back)
 
 
+def test_a_lost_dispute_is_taken_off_the_revenue(stripe_on, fake_db):
+    webhook("checkout.session.completed", sale(job(status="Draft", live_from=None, live_until=None)))
+    webhook("charge.dispute.closed", {"payment_intent": "pi_cs_1", "amount": 2900, "status": "lost"})
+    assert [float(o["refunded_amount"]) for o in fake_db.rows["job_orders"] if o["payment_session"] == "cs_1"] == [29]
+
+
 def test_a_lost_dispute_about_a_part_counts_once(stripe_on, fake_db):
     webhook("checkout.session.completed", sale(job()))
     dispute = {"payment_intent": "pi_cs_1", "amount": 1000, "status": "needs_response"}
@@ -225,8 +233,12 @@ def test_only_jobflex_puts_a_stopped_job_online_again(employer, status):
     assert job_store.get_job(ad)["status"] == status
 
 
-def test_strangers_and_broken_requests_change_nothing(employer):
-    ad = _live(employer_id=2)
+def _other_employer(fake_db):
+    return fake_db.table("employers").insert({"email": "other@company.example"}).execute().data[0]["id"]
+
+
+def test_strangers_and_broken_requests_change_nothing(employer, fake_db):
+    ad = _live(employer_id=_other_employer(fake_db))
     assert _set(employer, ad, False) == 404 and _set(client(), ad, False) in (302, 401)
     assert employer.post(f"/api/employer/jobs/{ad}/status", json={"open": "no"}).status_code == 400
     assert employer.put(f"/api/employer/jobs/{ad}", json=GOOD).status_code == 404
@@ -266,15 +278,16 @@ def test_a_cart_has_a_limit(monkeypatch, employer):
     assert employer.post("/api/employer/jobs/bulk-upload", json=again).status_code == 201
 
 
-def test_applicants_as_an_excel_list(employer):
+def test_applicants_as_an_excel_list(employer, fake_db):
     ad, who = _live(), seeker(name="=HYPERLINK(1)")
     seeker_store.add_application(who, ad, "+61 call me")
-    seeker_store.add_application(seeker("bob@example.test", "Bob"), _live(employer_id=2))
-    r = employer.get("/applicants/export.csv")
-    body = r.get_data(as_text=True)
-    assert "'=HYPERLINK(1)" in body and "'+61 call me" in body and "Bob" not in body
+    seeker_store.add_application(seeker("bob@example.test", "Bob"), _live(employer_id=_other_employer(fake_db)))
+    r = employer.get("/applicants/export.xlsx")
+    cells = [c for row in load_workbook(io.BytesIO(r.data)).active.iter_rows() for c in row]
+    texts = [c.value for c in cells]
+    assert "=HYPERLINK(1)" in texts and "+61 call me" in texts and "Bob" not in texts and "f" not in {c.data_type for c in cells}
     assert "attachment" in r.headers["Content-Disposition"] and r.headers["Cache-Control"] == "no-store"
-    assert client(seeker_id=who).get("/applicants/export.csv").status_code == 302
+    assert client(seeker_id=who).get("/applicants/export.xlsx").status_code == 302
 
 
 # ------------------------------------------------------ search, Google --
@@ -343,7 +356,7 @@ def test_alerts_are_checked_without_visitors(monkeypatch):
 
 
 def test_revenue_months_are_sydney_months(fake_db):
-    fake_db.rows["job_orders"][:] = [{"id": 1, "amount": 29, "created_at": job_store.au_time.month_start()}]     # still last month in UTC
+    fake_db.rows["job_orders"] = [{"id": 1, "amount": 29, "package": "standard", "created_at": job_store.au_time.month_start(), "refunded_amount": 0}]     # still last month in UTC
     assert job_store.revenue_by_month()[-1][1] == 29 and job_store.platform_stats()["revenue_month"] == 29
 
 
@@ -377,3 +390,26 @@ def test_every_way_to_start_the_server_uses_the_same_threads():
     assert len(names) == 2
     for file in names:
         assert f"--threads {wanted} " in file.read_text("utf8"), file.name
+
+
+# --------------------------------------------- dates, candidate search --
+MORNING = "2026-12-29T22:30:00+00:00"                      # 9:30 on 30 December in Sydney
+
+
+def test_dates_are_sydney_dates(fake_db, employer):
+    ad, who = _live(), seeker()
+    seeker_store.add_application(who, ad, "")
+    fake_db.rows["applications"][-1]["applied_at"] = MORNING
+    order = fake_db.table("job_orders").insert({"employer_id": 1, "job_id": ad, "package": "standard", "amount": 29,
+                                                "created_at": MORNING}).execute().data[0]
+    assert "Date: 2026-12-30" in text(employer, f"/employer/billing/{order['id']}")
+    people = employer.get("/api/employer/applicants").get_json()["applicants"]
+    assert [p["applied_date"] for p in people if p["email"] == "ada@example.test"] == ["2026-12-30"]
+    assert seeker_store.format_date(MORNING) == "30 Dec 2026"
+
+
+def test_candidate_search_says_when_the_database_fails(employer, monkeypatch):
+    def down(*_a, **_k):
+        raise ConnectionError("down")
+    monkeypatch.setattr(profile_store, "visible", down)
+    text(employer, "/api/employer/candidates", 503)
