@@ -12,6 +12,7 @@ from flask import Blueprint, Response, flash, jsonify, redirect, render_template
 import cv_files
 import data
 import groq_service
+import paging
 import resume_builder
 import role_skills
 import inbox
@@ -297,10 +298,14 @@ def applications():
     row = current_seeker()
     apps = _applications_view(row["id"])
     counts = {s: sum(1 for a in apps if a["status"] == s) for s in store.APPLICATION_STATUSES}
-    active = request.args.get("status")
-    shown = [a for a in apps if a["status"] == active] if active in store.APPLICATION_STATUSES else apps
-    return render_template("seeker/applications.html", apps=shown, total=len(apps), counts=counts,
-                           active=active if active in store.APPLICATION_STATUSES else None,
+    active = request.args.get("status") if request.args.get("status") in store.APPLICATION_STATUSES else None
+    query, one = v.clean_text(request.args.get("q"), 100), request.args.get("application")       # one: from a notification
+    shown = [a for a in apps if (not active or a["status"] == active)
+             and query.lower() in " ".join((a["job"]["company"], a["job"]["title"], a["job"]["location"], a["status"],
+                                        "not selected" if a["status"] == "Rejected" else "")).lower()]
+    shown, page, pages = paging.page_of(shown, (lambda a: str(a["id"]) == one) if one else None)
+    return render_template("seeker/applications.html", apps=shown, total=len(apps), counts=counts, page=page, pages=pages,
+                           query=query, keep={k: x for k, x in (("status", active), ("q", query)) if x}, active=active,
                            statuses=store.APPLICATION_STATUSES, progress_months=_progress_months(apps),
                            upcoming=upcoming_interviews(apps))
 
@@ -360,17 +365,11 @@ def resume():
 
 
 # --------------------------------------------------------- Job matches --
-MATCHES_PER_PAGE = 20
-
-
 @bp.get("/matches")
 @seeker_required
 def matches():
     context = portal_context()
-    raw = request.args.get("page", "")
-    pages = max(1, -(-len(context["matches"]) // MATCHES_PER_PAGE))
-    page = min(max(int(raw), 1), pages) if raw.isascii() and raw.isdigit() and len(raw) < 6 else 1
-    context["matches"] = context["matches"][(page - 1) * MATCHES_PER_PAGE:page * MATCHES_PER_PAGE]
+    context["matches"], page, pages = paging.page_of(context["matches"])
     return render_template("seeker/matches.html", **context, page=page, pages=pages)
 
 
@@ -381,8 +380,9 @@ def saved():
     row = current_seeker()
     saved_ids = store.saved_job_ids(row["id"])
     saved_jobs = [j for j in (data.get_job(jid) for jid in saved_ids) if j]
+    saved_jobs, page, pages = paging.page_of(saved_jobs)
     ctx = portal_context()
-    return render_template("seeker/saved.html", **ctx, saved_jobs=saved_jobs,
+    return render_template("seeker/saved.html", **ctx, saved_jobs=saved_jobs, page=page, pages=pages,
                            applied_ids=store.applied_job_ids(row["id"]), salary_label=data.salary_label)
 
 
@@ -547,8 +547,8 @@ def api_interview_generate():
     except (TypeError, ValueError, OverflowError):
         target_days = 7
 
-    if not job_role:
-        return jsonify({"ok": False, "error": "Job role is required."}), 400
+    if problem := v.validate_job_role(job_role):
+        return jsonify({"ok": False, "error": problem}), 400
 
     if _too_many_ai_calls():
         return jsonify({"ok": False, "error": AI_LIMIT}), 429
@@ -645,7 +645,12 @@ def api_apply(job_id):
 def api_application_remove(application_id):
     row = current_seeker()
     app_row = store.get_application(row["id"], application_id)
-    if not app_row or not store.remove_application(row["id"], application_id):
+    if not app_row:
+        return jsonify({"ok": False, "error": "Application not found."}), 404
+    if app_row.get("stage") == "Rejected":      # otherwise applying again would hide the decision from the employer
+        return jsonify({"ok": False, "error": "The employer has already decided on this application, so it can't be "
+                                              "withdrawn any more."}), 409
+    if not store.remove_application(row["id"], application_id):
         return jsonify({"ok": False, "error": "Application not found."}), 404
     job = data.get_job(app_row["job_id"])
     if job and app_row["status"] not in job_store.ANSWERED:

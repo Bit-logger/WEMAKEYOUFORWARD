@@ -3,40 +3,40 @@
   <div class="flex items-end justify-between gap-4 flex-wrap mb-5">
     <div>
       <h2 id="rec-title" class="nx-h text-lg flex items-center gap-2"><span class="text-mint">✦</span> Recommended candidates</h2>
-      <p class="text-xs text-cream/55 mt-0.5">Job seekers whose skills match your live jobs. Invite them to apply.</p>
+      <p class="text-xs text-cream/65 mt-0.5">Job seekers whose skills match your live jobs. Invite them to apply.</p>
     </div>
     <a href="{{ url_for('employer_candidates') }}" class="nx-link">Search all candidates <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
   </div>
   <div data-recommended="{{ url_for('insights.api_recommended') }}" aria-live="polite" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-    <p class="text-xs text-cream/55">{{ 'Looking for matching candidates…' if active_jobs else 'Candidates appear here once one of your jobs is live.' }}</p>
+    <p class="text-xs text-cream/65">{{ 'Looking for matching candidates…' if active_jobs else 'Candidates appear here once one of your jobs is live.' }}</p>
   </div>
 </section>
 
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 [&>*]:min-w-0 items-start">
   <section class="nx-glass p-5 nx-reveal" id="ad-performance">
     <h2 class="nx-h text-[15px] flex items-center gap-2"><i data-lucide="chart-no-axes-column" class="w-4 h-4 text-mint"></i> How your ads perform</h2>
-    <p class="text-xs text-cream/55 mt-1 mb-4">{% if performance.average is not none %}On JOBFLEX, about {{ performance.average }}% of the people who open an ad apply.{% else %}How many of the people who open your ad apply.{% endif %}</p>
+    <p class="text-xs text-cream/65 mt-1 mb-4">{% if performance.average is not none %}On JOBFLEX, about {{ performance.average }}% of the people who open an ad apply.{% else %}How many of the people who open your ad apply.{% endif %}</p>
     {% if performance.ads %}
     <ul class="space-y-2.5">
       {% for a in performance.ads %}
       <li class="p-3 rounded-xl border border-white/10 bg-white/[0.03]">
         <div class="flex items-center justify-between gap-3">
           <a href="{{ url_for('job_details', job_id=a.job.id) }}" class="text-sm font-semibold text-white truncate hover:text-mint">{{ a.job.title }}</a>
-          <span class="text-xs shrink-0 {{ 'text-cream/55' if a.rate is none else 'text-mint' }}">{{ 'Too few views yet' if a.rate is none else a.rate ~ '% apply' }}</span>
+          <span class="text-xs shrink-0 {{ 'text-cream/65' if a.rate is none else 'text-mint' }}">{{ 'Too few views yet' if a.rate is none else a.rate ~ '% apply' }}</span>
         </div>
-        <p class="text-[11px] text-cream/55 mt-1">{{ a.job.views }} view{{ 's' if a.job.views != 1 }} · {{ a.job.applications_count }} application{{ 's' if a.job.applications_count != 1 }}</p>
+        <p class="text-[11px] text-cream/65 mt-1">{{ a.job.views }} view{{ 's' if a.job.views != 1 }} · {{ a.job.applications_count }} application{{ 's' if a.job.applications_count != 1 }}</p>
         {% if a.tip %}<p class="text-xs text-amber mt-2">{{ a.tip }}</p>{% endif %}
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <div class="nx-empty"><p class="text-xs text-cream/55">Numbers appear once one of your jobs is live.</p></div>
+    <div class="nx-empty"><p class="text-xs text-cream/65">Numbers appear once one of your jobs is live.</p></div>
     {% endif %}
   </section>
 
   <section class="nx-glass p-5 nx-reveal" id="waiting">
     <h2 class="nx-h text-[15px] flex items-center gap-2"><i data-lucide="clock" class="w-4 h-4 text-amber"></i> Waiting for your answer</h2>
-    <p class="text-xs text-cream/55 mt-1 mb-4">New applicants with no answer for 3 days or more</p>
+    <p class="text-xs text-cream/65 mt-1 mb-4">New applicants with no answer for 3 days or more</p>
     {% if waiting %}
     <ul class="space-y-2.5">
       {% for c in waiting[:4] %}
@@ -45,7 +45,7 @@
           <span class="nx-avatar !w-9 !h-9">{{ c.avatar_initials }}</span>
           <span class="min-w-0 flex-1">
             <span class="block text-sm font-semibold text-white truncate">{{ c.name }}</span>
-            <span class="block text-[11px] text-cream/55 truncate">{{ c.job_title }} · applied {{ c.applied_date|nice_date }}</span>
+            <span class="block text-[11px] text-cream/65 truncate">{{ c.job_title }} · applied {{ c.applied_date|nice_date }}</span>
           </span>
         </a>
       </li>
@@ -53,7 +53,7 @@
     </ul>
     {% if waiting|length > 4 %}<a href="{{ url_for('applicants') }}" class="nx-link text-xs mt-4">See all {{ waiting|length }} <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>{% endif %}
     {% else %}
-    <div class="nx-empty"><p class="text-xs text-cream/55">Nobody is waiting. Well done.</p></div>
+    <div class="nx-empty"><p class="text-xs text-cream/65">Nobody is waiting. Well done.</p></div>
     {% endif %}
   </section>
 </div>

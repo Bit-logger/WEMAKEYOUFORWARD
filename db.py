@@ -2,23 +2,26 @@
 import hashlib
 import os
 import re
+import time
 import unicodedata
 import zlib
 import logging
 from functools import lru_cache
+
+import httpx
 from flask import current_app
-from supabase import create_client, Client
+from supabase import create_client, Client, ClientOptions
 import encryption as enc
 
 log = logging.getLogger(__name__)
 
 class Unavailable(Exception):
     """The database does not answer. The visitor gets "try again soon" (app.database_down), never "not found"."""
+    message = "JOBFLEX is not available right now. Please try again in a minute."
 
 
 def service_down(exc):
     """True when Supabase could not answer at all, unlike an answer such as "wrong password" or "no such table"."""
-    import httpx
     if isinstance(exc, (Unavailable, httpx.TransportError, OSError)):
         return True
     status = getattr(exc, "status", None) or getattr(exc, "code", None)     # login errors / database errors
@@ -37,11 +40,51 @@ def schema_missing(exc):
     return getattr(exc, "code", "") in ("PGRST204", "PGRST205", "42P01", "42703")
 
 
+def possible_id(value):
+    """False for a number that no row can have: PostgreSQL answers those with an error instead of "not found"."""
+    return isinstance(value, int) and 0 < value < 2 ** 63
+
+
 BRAND_COLOURS = ["#5D4FE0", "#2DD9B8", "#0B1230", "#E0975D"]
+
+# The library waits 120 seconds for an answer. With a database that does not answer, every page would hang until no web
+# server thread is left. Normal requests take a few hundredths of a second.
+TIMEOUT = httpx.Timeout(8, connect=3)
+FAILURES, PAUSE_SECONDS = 2, 5
+
+
+class DatabaseHTTP(httpx.Client):
+    """Gives up early, and after FAILURES failures in a row answers at once for PAUSE_SECONDS. After that one request
+    tries again, while the others still get their answer at once."""
+
+    def __init__(self):
+        super().__init__(timeout=TIMEOUT, follow_redirects=True, http2=True)
+        self.failures, self.closed_until = 0, 0.0
+
+    def send(self, request, **kwargs):
+        if self.failures >= FAILURES:
+            if time.monotonic() < self.closed_until:
+                raise httpx.ConnectError("The database did not answer a moment ago", request=request)
+            self.closed_until = time.monotonic() + PAUSE_SECONDS
+        try:
+            try:
+                response = super().send(request, **kwargs)
+            except (httpx.NetworkError, httpx.RemoteProtocolError):     # an idle connection that the database had closed
+                if request.method != "GET":                             # a change may have arrived already
+                    raise
+                response = super().send(request, **kwargs)
+        except httpx.TransportError:
+            self.failures += 1
+            if self.failures >= FAILURES:
+                self.closed_until = time.monotonic() + PAUSE_SECONDS
+            raise
+        self.failures = 0
+        return response
+
 
 @lru_cache(maxsize=1)
 def _client_cached(url, key):
-    return create_client(url, key)
+    return create_client(url, key, ClientOptions(httpx_client=DatabaseHTTP(), postgrest_client_retry=False))
 
 def get_db() -> Client:
     url = os.environ.get("SUPABASE_URL", "").strip()
@@ -86,8 +129,9 @@ def get_employer(employer_id):
 def get_employer_by_email(email): return _one("employers", email=(email or "").lower())
 def get_employer_by_google_sub(sub): return _one("employers", google_sub=sub)
 
-def create_employer(email, password_hash=None, google_sub=None, is_demo=False, onboarding_complete=False):
-    row = get_db().table("employers").insert({"email": email.lower(), "password_hash": password_hash, "google_sub": google_sub, "is_demo": bool(is_demo), "onboarding_complete": bool(onboarding_complete)}).execute().data[0]
+def create_employer(email, password_hash=None, google_sub=None, is_demo=False, onboarding_complete=False, owner_id=None):
+    """owner_id: the company account that this person works for (team.py). None for somebody with an own company."""
+    row = get_db().table("employers").insert({"email": email.lower(), "password_hash": password_hash, "google_sub": google_sub, "is_demo": bool(is_demo), "onboarding_complete": bool(onboarding_complete), **({"owner_id": owner_id} if owner_id else {})}).execute().data[0]
     return row["id"]
 
 def update_employer(employer_id, **fields):
@@ -141,7 +185,15 @@ def get_company(employer_id):
     company = _one("companies", employer_id=employer_id)
     if not company: return None
     company["initials"], company["color"] = company_look(company["name"])
+    company["logo"] = logo_url(company.get("logo_path"))
     return company
+
+LOGO_BUCKET = "company-logos"
+
+def logo_url(path):
+    """Address of a company logo (company_logo.py) in the public bucket, or "" without one."""
+    base = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    return f"{base}/storage/v1/object/public/{LOGO_BUCKET}/{path}" if path else ""
 
 def company_look(name):
     """(initials, colour) of the small logo square shown for a company."""
@@ -176,8 +228,20 @@ def company_name_taken(name, employer_id):
             return False
         start += 1000
 
+PUBLIC_DETAILS = ("logo_path", "about", "website")          # migration_015
+
 def save_company(employer_id, c):
-    client = get_db()
+    """False when the logo, description and website could not be kept because migration_015 has not been run."""
+    client, complete = get_db(), True
     payload = enc.encrypt_row("companies", {**c, "employer_id": employer_id, "is_registered": bool(c.get("is_registered", True))})
-    client.table("companies").upsert(payload, on_conflict="employer_id").execute()
+    try:
+        client.table("companies").upsert(payload, on_conflict="employer_id").execute()
+    except Exception as exc:
+        if not schema_missing(exc) or not set(payload) & set(PUBLIC_DETAILS):
+            raise
+        log.error("Company saved without its public details - run supabase/migration_015_company_and_account.sql")
+        complete = not any(payload.get(k) for k in PUBLIC_DETAILS)
+        payload = {k: x for k, x in payload.items() if k not in PUBLIC_DETAILS}
+        client.table("companies").upsert(payload, on_conflict="employer_id").execute()
     client.table("employers").update({"onboarding_complete": True}).eq("id", employer_id).execute()
+    return complete

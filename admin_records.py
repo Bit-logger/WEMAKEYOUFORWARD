@@ -4,7 +4,7 @@ Only admin_manage.py calls this, after the permission checks. Input that is not 
 sentence the admin can act on. Database errors are raised, never shown as an empty list.
 """
 import logging
-from datetime import date
+from datetime import date, datetime, timezone
 
 import au_time
 import data
@@ -55,7 +55,7 @@ def pages(total, size=PAGE_SIZE):
 
 
 # ------------------------------------------------------------ payments --
-PAYMENT_FILTERS = {"": "All", "paid": "Paid", "waiting": "Waiting for Stripe", "failed": "Failed",
+PAYMENT_FILTERS = {"": "All", "asked": "Refund requests", "paid": "Paid", "waiting": "Waiting for Stripe", "failed": "Failed",
                    "refunded": "Refunded", "disputed": "Disputed", "older": "Older records"}
 # seeker_premium: sold until December 2026, only old payments have it
 KINDS = {"job_package": "Job ad", "job_bulk": "Bulk job ads", "seeker_premium": "Premium plan"}
@@ -83,7 +83,9 @@ def payment_state(row):
 
 def _payment_query(which, **select):
     q = get_db().table("payments").select("*", **select)
-    if which == "paid":
+    if which == "asked":                                        # the columns: migration_017
+        q = q.eq("status", "paid").gte("refund_requested_at", "2000-01-01").is_("refund_declined_at", "null")
+    elif which == "paid":
         q = q.eq("status", "paid").eq("confirmed_by", "webhook")
     elif which == "waiting":
         q = q.eq("confirmed_by", "return_page")
@@ -122,8 +124,36 @@ def payments_page(which="", page=1):
         r["what"] = r.get("description") or KINDS.get(r.get("kind"), "")
         r["kind_label"] = "Bulk job ads" if (r.get("quantity") or 1) > 1 else KINDS.get(r.get("kind"), r.get("kind"))
         r["state"], r["colour"] = payment_state(r)
+        r["request"] = _refund_request(r)
         r["reference"] = r.get("payment_intent") or r.get("stripe_session_id")
     return {"rows": rows, "total": res.count or 0, "ready": True}
+
+
+def _refund_request(row):
+    """An open refund request: {"reason", "when"}, or None."""
+    asked, paid = au_time.parse(row.get("refund_requested_at")), au_time.parse(row.get("created_at"))
+    if not asked or row.get("refund_declined_at") or row.get("status") != "paid":
+        return None
+    hours = max(0, int((asked - paid).total_seconds() // 3600))
+    return {"reason": encryption.decrypt_row("payments", row)["refund_reason"],
+            "when": f"{hours} hour{'' if hours == 1 else 's'}" if hours < 72 else f"{hours // 24} days"}
+
+
+def refund_requests():
+    """How many refund requests wait for an answer."""
+    try:
+        return _payment_query("asked", count="exact", head=True).execute().count or 0
+    except Exception as exc:
+        if not schema_missing(exc):
+            raise
+        return 0
+
+
+def decline_refund(payment_id):
+    """Close a refund request without a refund. Moves no money."""
+    return bool(get_db().table("payments").update({"refund_declined_at": datetime.now(timezone.utc).isoformat()})
+                .eq("id", payment_id).eq("status", "paid").gte("refund_requested_at", "2000-01-01")
+                .is_("refund_declined_at", "null").execute().data)
 
 
 def payment_totals():
@@ -230,7 +260,8 @@ def jobs_page(query="", which="", page=1):
 def employer_choices():
     """[(id, "Company (email)")] for the job form."""
     rows = job_store._all_rows(lambda: get_db().table("employers").select("id,email").order("id"))
-    people = _employers(r["id"] for r in rows)
+    team = {c["id"] for c in job_store.colleagues()}               # jobs belong to the company account
+    people = _employers(r["id"] for r in rows if r["id"] not in team)
     out = [(i, f"{p['name']} ({p['email']})" if p["name"] else p["email"], p["name"]) for i, p in people.items()]
     return sorted(out, key=lambda x: x[1].lower())
 
@@ -327,8 +358,13 @@ def clean_job(form, current=None):
 
 def _end_date(values, form, current):
     until = _date(form.get("live_until"), "live_until", "Online until")
-    if until and until == au_time.day(current.get("live_until")):
-        return                                                       # not changed: keep the exact time
+    waited = job_store.after_rejection(current, values["status"])
+    if until and until == au_time.day(current.get("live_until")):    # not changed: keep the exact time
+        if (values["closing_date"] or "") != str(current.get("closing_date") or "")[:10]:
+            waited.pop("closing_date", None)
+        values.update(waited)
+        return
+    values.update({k: x for k, x in waited.items() if k == "rejected_at"})
     if until:
         values["live_until"] = au_time.end_of_day(until)
         if (values["closing_date"] or "") == str(current.get("closing_date") or "")[:10] and (values["closing_date"] or until) < until:

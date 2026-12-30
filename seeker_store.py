@@ -1,14 +1,17 @@
 """Supabase-backed seeker accounts, profiles, resumes, applications and saved jobs."""
 import json
 import logging
+import re
 from datetime import datetime, timezone
 
 from flask import g, has_request_context
 
+import au_time
 import cv_files
 import encryption as enc
+import message_files
 import profile_store
-from db import Unavailable, already_exists, delete_login, get_db, schema_missing, service_down
+from db import Unavailable, already_exists, delete_login, get_db, possible_id, schema_missing, service_down
 
 log = logging.getLogger(__name__)
 
@@ -95,9 +98,12 @@ def seeker_display(row):
 def delete_seeker_account(seeker_id):
     try:
         cv_files.delete(seeker_id)          # first: if the file cannot be removed, nothing else is
+        mine = get_db().table("applications").select("id").eq("seeker_id", seeker_id).execute().data or []
+        files = message_files.paths(r["id"] for r in mine)
         email = (_one("seekers", id=seeker_id) or {}).get("email")
         # The profile, resume, applications and everything else go with it, all or nothing (ON DELETE CASCADE).
         get_db().table("seekers").delete().eq("id", seeker_id).execute()
+        message_files.remove(files)
         delete_login(email)
         return True
     except Exception as exc:
@@ -248,13 +254,15 @@ def add_application(seeker_id, job_id, cover_note="", answers=()):
 
 
 def get_application(seeker_id, application_id):
-    return _one("applications", id=application_id, seeker_id=seeker_id)
+    return _one("applications", id=application_id, seeker_id=seeker_id) if possible_id(application_id) else None
 
 
 def remove_application(seeker_id, application_id):
     if not get_application(seeker_id, application_id):
         return False
+    files = message_files.paths([application_id])
     get_db().table("applications").delete().eq("id", application_id).eq("seeker_id", seeker_id).execute()
+    message_files.remove(files)
     return True
 
 
@@ -284,11 +292,7 @@ def toggle_saved(seeker_id, job_id):
 
 
 def format_date(value):
-    try:
-        d = datetime.strptime(value[:10], "%Y-%m-%d")
-        return f"{d.day} {d:%b %Y}"
-    except (ValueError, TypeError):
-        return value or ""
+    return au_time.label(value) or value or ""
 
 
 # ---------------------------------------------------- candidate search --
@@ -306,27 +310,43 @@ def display_names(ids):
     return out
 
 
+MAX_SEARCHED = 5000         # people one search looks at, the most recently updated first
+_ENDINGS = ("s", "es", "er", "ers", "or", "ors", "ing", "ist", "ists", "ant", "ants")
+
+
+def _words(text):
+    """The words of a text in small letters. "Node.js" can be found as node.js, nodejs and node; "C++" stays "c++"."""
+    out = set()
+    for word in re.findall(r"[\w+#.]+", (text or "").lower()):
+        word = word.strip(".")
+        out |= {word, word.replace(".", ""), *word.split(".")}
+    return out - {""}
+
+
+def _has_word(word, words):
+    """Whole words only: "java" is not JavaScript. A usual ending may be missing: "weld" finds welder and welding."""
+    return word in words or (len(word) > 2 and any(word + end in words for end in _ENDINGS))
+
+
 def search_candidates(keyword="", location="", limit=12, offset=0):
     """Employer-side candidate search across all countries. Only profiles that opted in (visible_to_employers)
     are returned and no contact details are exposed (email / phone stay private)."""
     import geo
-    try:
-        rows = profile_store.visible()
-    except Exception as exc:
-        log.warning("candidate search failed: %s", exc)
-        return [], 0
+    rows = profile_store.visible(MAX_SEARCHED)
 
-    words = [w for w in (keyword or "").lower().replace(",", " ").split() if w]
+    words = [w.strip(".") for w in re.findall(r"[\w+#.]+", (keyword or "").lower()) if w.strip(".")]
+    if (keyword or "").strip() and not words:
+        return [], 0                    # only signs like % or *: that is not a request for everybody
     hits = []
     for p in rows:
         if not is_visible(p) or not (p.get("headline") or p["skills"]):
             continue  # empty profiles are not useful to employers
-        if location and not geo.location_matches(
-                location, (p.get("location") or "") + ", " + (p.get("pref_location") or "")):
+        if location and not any(geo.location_matches(location, place)
+                                for place in (p.get("location"), p.get("pref_location")) if place):
             continue
-        hay = " ".join([p.get("headline") or "", p.get("location") or "",
-                        *[str(s) for s in p["skills"]], *[str(s) for s in p["interests"]]]).lower()
-        if words and not all(w in hay for w in words):
+        have = _words(" ".join([p.get("headline") or "", p.get("location") or "",
+                                *[str(s) for s in p["skills"]], *[str(s) for s in p["interests"]]]))
+        if not all(_has_word(w, have) for w in words):
             continue
         hits.append(p)
 
@@ -350,6 +370,6 @@ def search_candidates(keyword="", location="", limit=12, offset=0):
             "skills": [str(x) for x in p["skills"]][:8], "work_rights": p.get("work_rights") or "",
             "pref_work_mode": p.get("pref_work_mode") or "", "pref_job_type": p.get("pref_job_type") or "",
             "experience_count": len(roles.get(p["seeker_id"], p).get("experience") or []), "no_experience": bool(p.get("no_experience")),
-            "updated": (p.get("updated_at") or "")[:10],
+            "updated": au_time.day(p.get("updated_at")),
         })
     return out, total

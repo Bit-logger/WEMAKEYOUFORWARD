@@ -50,10 +50,10 @@ def _recent(key):
     return [t for t in memory.get(key, []) if now - t < LOCKOUT_SECONDS]
 
 
-def is_locked(key):
+def is_locked(key, limit=MAX_FAILED):
     res = _shared(lambda t: t.select("id").eq("key_hash", _hash(key)).gte("failed_at", _cutoff())
-                  .limit(MAX_FAILED).execute())
-    return len(_recent(key) if res is None else res.data or []) >= MAX_FAILED
+                  .limit(limit).execute())
+    return len(_recent(key) if res is None else res.data or []) >= limit
 
 
 def record_failure(key):

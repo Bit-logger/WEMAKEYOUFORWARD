@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "seeker/_macros.html" import page_head with context %}
+{% block title %}Two-step login — JOBFLEX{% endblock %}
+
+{% macro code_form(label, button) %}
+<form method="post" action="{{ url_for('account.two_step_login', role=role) }}" class="mt-4" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="code" class="text-sm font-medium text-navy block mb-1.5">{{ label }}</label>
+  <div class="flex flex-wrap gap-2">
+    <input id="code" name="code" required maxlength="20" autocomplete="one-time-code" placeholder="123456" class="text-sm border border-grey-line rounded-xl px-3 py-2.5" {% if error %}aria-invalid="true" aria-describedby="code-error"{% endif %}>
+    <button type="submit" class="btn btn-primary btn-sm">{{ button }}</button>
+  </div>
+  {% if error %}<p id="code-error" class="text-sm text-rose mt-2" role="alert">{{ error }}</p>{% endif %}
+</form>
+{% endmacro %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto px-4 md:px-8 py-8 md:py-10">
+  {{ page_head('shield-check', 'Two-step login', 'After your password, JOBFLEX asks for a code from your phone.') }}
+
+  <section class="card p-6 text-sm text-ink/70">
+  {% if codes %}
+    <h2 class="font-display font-semibold text-navy mb-2">Two-step login is on</h2>
+    <p>Save these recovery codes now. You see them only once. Each code works one time, if you don't have your phone.</p>
+    <ul class="grid sm:grid-cols-2 gap-2 mt-4 font-mono text-navy">{% for c in codes %}<li>{{ c }}</li>{% endfor %}</ul>
+    <a class="btn btn-primary btn-sm mt-6" href="{{ url_for('account.settings', role=role) }}">I have saved them</a>
+  {% elif on %}
+    <h2 class="font-display font-semibold text-navy mb-2">Two-step login is on</h2>
+    <p>To turn it off, enter the code from your authenticator app, or a recovery code.</p>
+    {{ code_form('Code', 'Turn off') }}
+  {% else %}
+    <ol class="list-decimal pl-5 space-y-2">
+      <li>Install an authenticator app on your phone, like Google Authenticator or Microsoft Authenticator.</li>
+      <li>In the app, add an account and scan this picture.</li>
+      <li>Enter the 6 numbers that the app shows.</li>
+    </ol>
+    <img src="{{ qr }}" alt="QR code for your authenticator app" width="200" height="200" class="jf-qr mt-5">
+    <p class="mt-3">Can't scan it? Enter this key in the app:</p>
+    <p class="font-mono text-navy break-words mt-1">{{ secret }}</p>
+    {{ code_form('Code from the app', 'Turn on') }}
+  {% endif %}
+  </section>
+</div>
+{% endblock %}

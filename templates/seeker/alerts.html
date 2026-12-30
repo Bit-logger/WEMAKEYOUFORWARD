@@ -70,7 +70,7 @@
     <ul class="space-y-3">
       {% for j in matching %}
       <li class="p-3.5 rounded-xl border border-grey-line flex items-center gap-3">
-        <span class="w-10 h-10 rounded-xl flex items-center justify-center text-white text-xs font-bold shrink-0" data-bg="{{ j.company_color }}">{{ j.company_initials }}</span>
+        <span class="w-10 h-10 rounded-xl flex items-center justify-center text-white text-xs font-bold shrink-0" data-bg="{{ j.company_color }}">{{ j|company_mark }}</span>
         <div class="min-w-0 flex-1">
           <a href="{{ url_for('job_details', job_id=j.id) }}" class="font-semibold text-navy hover:text-indigo text-sm block truncate">{{ j.title }}</a>
           <p class="text-xs text-ink/60 truncate">{{ j.company }} · {{ j.location }} · {{ salary_label(j) }}</p>
@@ -84,6 +84,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/geo-picker.js') }}" defer></script>
 <script nonce="{{ csp_nonce() }}">
 const field = (id) => document.getElementById(id).value.trim();
 document.getElementById('alert-form').addEventListener('submit', async (e) => {

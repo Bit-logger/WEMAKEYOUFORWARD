@@ -91,8 +91,15 @@ def load(ids, with_history=True):
 def visible(limit=1000):
     """Profiles of the people who may be shown to employers, latest first, without education and experience."""
     def ids_in(table):
-        return [r["seeker_id"] for r in get_db().table(table).select("seeker_id").eq("visible_to_employers", True)
-                .order("updated_at", desc=True).limit(limit).execute().data or []]
+        ids = []
+        while len(ids) < limit:                     # the database answers with at most 1,000 rows at a time
+            size = min(1000, limit - len(ids))
+            page = get_db().table(table).select("seeker_id").eq("visible_to_employers", True) \
+                .order("updated_at", desc=True).order("seeker_id").range(len(ids), len(ids) + size - 1).execute().data or []
+            ids += [r["seeker_id"] for r in page]
+            if len(page) < size:
+                break
+        return ids
     ids = ids_in("seeker_profiles") + (ids_in("seeker_preferences") if is_split() else [])
     return sorted(load(dict.fromkeys(ids), with_history=False).values(), key=lambda p: p["updated_at"] or "", reverse=True)
 

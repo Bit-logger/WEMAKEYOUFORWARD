@@ -17,12 +17,12 @@
       <div class="space-y-4">
         <div>
           <label class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5" for="target-role">Job you want</label>
-          <input type="text" id="target-role" maxlength="120" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-cream/35 outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all" placeholder="e.g. Registered Nurse, Data Analyst" value="{{ fit.role }}">
+          <input type="text" id="target-role" maxlength="120" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-cream/65 outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all" placeholder="e.g. Registered Nurse, Data Analyst" value="{{ fit.role }}">
         </div>
         <div>
           <label class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5" for="resume-paste">About your work, in your own words</label>
-          <textarea id="resume-paste" rows="8" maxlength="10000" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-cream/35 outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all" placeholder="Example: Chef at Harbour Cafe in Perth, 2021 to 2024. I cooked lunch for 80 people a day and trained 3 kitchen hands. Certificate III in Commercial Cookery, 2020. I know food safety and stock control."></textarea>
-          <p class="text-xs text-cream/50 mt-1">Your jobs with dates, what you did, your education and your skills. You can also paste an old resume here.</p>
+          <textarea id="resume-paste" rows="8" maxlength="10000" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-cream/65 outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all" placeholder="Example: Chef at Harbour Cafe in Perth, 2021 to 2024. I cooked lunch for 80 people a day and trained 3 kitchen hands. Certificate III in Commercial Cookery, 2020. I know food safety and stock control."></textarea>
+          <p class="text-xs text-cream/65 mt-1">Your jobs with dates, what you did, your education and your skills. You can also paste an old resume here.</p>
         </div>
       </div>
 
@@ -32,13 +32,13 @@
           <div id="drop-zone" class="border-2 border-dashed border-cyan-400/40 hover:border-cyan-400 rounded-2xl p-6 text-center cursor-pointer transition-colors bg-[#060D24]/60">
             <input type="file" id="resume-file" accept=".pdf,.docx,.txt" class="sr-only">
             <p id="file-name-label" class="text-sm font-semibold text-white break-words">Choose a file or drop it here</p>
-            <p class="text-xs text-cream/50 mt-1">PDF, Word (.docx) or text, up to 5 MB</p>
+            <p class="text-xs text-cream/65 mt-1">PDF, Word (.docx) or text, up to 5 MB</p>
           </div>
           <button type="button" id="btn-remove-file" class="auth-link text-xs mt-1" hidden>Remove this file</button>
         </div>
         <div>
           <label class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5" for="job-ad">Job ad (if you have one)</label>
-          <textarea id="job-ad" rows="4" maxlength="6000" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-cream/35 outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all" placeholder="Paste the job ad. Your matching experience is then put first."></textarea>
+          <textarea id="job-ad" rows="4" maxlength="6000" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-cream/65 outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all" placeholder="Paste the job ad. Your matching experience is then put first."></textarea>
         </div>
         {% if has_facts %}
         <label class="flex items-center gap-2.5 text-sm text-cream/80"><input type="checkbox" id="use-profile" checked> Also use the jobs, education and skills in my profile</label>
@@ -68,7 +68,7 @@
       <div class="flex items-center justify-between gap-3 flex-wrap mb-3">
         <div>
           <h2 class="font-display font-semibold text-cream text-lg">My resume</h2>
-          <p class="text-xs text-cream/60">Click on any text to change it.{% if resume and resume.updated_at %} Last saved: {{ updated_label }}.{% endif %} <span id="unsaved" class="text-amber-300 font-semibold" hidden>Not saved yet</span></p>
+          <p class="text-xs text-cream/65">Click on any text to change it.{% if resume and resume.updated_at %} Last saved: {{ updated_label }}.{% endif %} <span id="unsaved" class="text-amber-300 font-semibold" hidden>Not saved yet</span></p>
         </div>
         <div class="flex flex-wrap gap-2">
           <button type="submit" form="resume-form" class="btn btn-accent btn-sm"><i data-lucide="save" class="w-4 h-4"></i>Save</button>
@@ -86,7 +86,7 @@
       </div>
 
       <article id="resume-sheet" class="resume-paper tpl-{{ current.template }}" aria-label="My resume"></article>
-      <p class="text-xs text-cream/60 mt-3">PDF opens the print window. Choose <strong>Save as PDF</strong> there.</p>
+      <p class="text-xs text-cream/65 mt-3">PDF opens the print window. Choose <strong>Save as PDF</strong> there.</p>
     </div>
 
     <form method="post" action="{{ url_for('seeker.resume') }}" id="resume-form" class="card p-5 md:p-6">
@@ -132,7 +132,7 @@
           <li class="flex items-center gap-2.5 text-[13px]" data-req="{{ r.where }}">
             <span class="check-dot {{ 'is-done' if r.done else 'is-todo' }}" aria-hidden="true">{% if r.done %}<i data-lucide="check" class="w-3 h-3"></i>{% endif %}</span>
             {% if r.done or r.where == 'resume' %}<span class="text-ink">{{ r.label }}</span>
-            {% else %}<a class="text-indigo hover:underline" href="{{ url_for('seeker.profile', edit=r.where) }}">{{ r.label }}</a>{% endif %}
+            {% else %}<a class="nx-link" href="{{ url_for('seeker.profile', edit=r.where) }}">{{ r.label }}</a>{% endif %}
             <span class="sr-only">{{ 'done' if r.done else 'to do' }}</span>
           </li>
           {% endfor %}

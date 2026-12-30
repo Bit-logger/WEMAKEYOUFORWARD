@@ -54,7 +54,7 @@
         <p class="font-display font-semibold text-cream mb-1.5">${step.title}</p>
         <p class="text-sm text-cream/65 mb-4 leading-relaxed">${step.text}</p>
         <div class="flex items-center justify-between gap-2">
-          <button data-tour="end" class="text-xs text-cream/45 hover:text-cream transition-colors">Skip tour</button>
+          <button data-tour="end" class="text-xs text-cream/65 hover:text-cream transition-colors">Skip tour</button>
           <div class="flex gap-2">
             ${idx > 0 ? `<button data-tour="back" class="btn btn-outline on-dark btn-sm">Back</button>` : ''}
             <button data-tour="next" class="btn btn-accent btn-sm">${idx === steps.length - 1 ? 'Finish' : 'Next'}</button>

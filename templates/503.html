@@ -3,18 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Back soon — JOBFLEX</title>
-{# Shown while the database does not answer: this page must not need any data, so it does not extend base.html. #}
+<title>{{ title or 'Back soon' }} — JOBFLEX</title>
+{# Errors, and the page while the database does not answer: it must not need any data, so it does not extend base.html. #}
 <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/custom.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/jobflex-extras.css') }}">
 </head>
 <body>
 <main class="max-w-lg mx-auto px-5 py-24 text-center">
-  <img src="{{ url_for('static', filename='images/jobflex-logo.png') }}" alt="JOBFLEX" width="200" class="mx-auto mb-4">
-  <h1 class="font-display text-2xl font-bold text-navy mb-2">JOBFLEX is not available right now</h1>
-  <p class="text-sm text-ink/60 mb-6">This is a problem on our side. Your account and applications are safe. Please try again in a minute.</p>
-  <a href="" class="btn btn-primary">Try again</a>
+  <img src="{{ url_for('static', filename='images/jobflex-logo.webp') }}" alt="JOBFLEX" width="200" height="69" class="mx-auto mb-4">
+  <h1 class="font-display text-2xl font-bold text-navy mb-2">{{ title or 'JOBFLEX is not available right now' }}</h1>
+  <p class="text-sm text-ink/60 mb-6">{{ text or 'This is a problem on our side. Your account and applications are safe. Please try again in a minute.' }}</p>
+  {% if not text or again %}<a href="" class="btn btn-primary">Try again</a>{% endif %}
+  {% if text %}<a href="/" class="btn btn-outline">Go to the home page</a>{% endif %}
 </main>
 </body>
 </html>

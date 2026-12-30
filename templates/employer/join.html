@@ -1,0 +1,34 @@
+{% extends "auth/_layout.html" %}
+{% from "auth/_macros.html" import flashes, form_error, field_error, password_field with context %}
+{% block title %}Join a team — JOBFLEX{% endblock %}
+
+{% block card %}
+{% if not invite %}
+<h1 class="auth-title">This invitation does not work any more</h1>
+<p class="auth-sub">It was used, withdrawn, or it is older than 7 days. Ask your colleague to invite you again.</p>
+<a href="{{ url_for('employer.login') }}" class="btn btn-accent btn-block mt-6"><span class="btn-label">Employer login</span></a>
+{% else %}
+<h1 class="auth-title">Join the team of {{ company.name }}</h1>
+<p class="auth-sub break-words">You will work on the jobs and applicants of {{ company.name }} as <strong>{{ invite.email }}</strong>.</p>
+{{ flashes() }}
+{{ form_error(errors) }}
+{{ field_error(errors, 'email') }}
+{% if state == 'taken' %}
+<div class="nx-alert" role="alert"><i data-lucide="alert-circle" class="w-4 h-4 shrink-0 mt-0.5"></i><span>This email address already belongs to an employer account, so it can't join another team.</span></div>
+<a href="{{ url_for('employer.login') }}" class="btn btn-accent btn-block mt-6"><span class="btn-label">Employer login</span></a>
+{% elif state == 'login' %}
+<p class="auth-sub">You already have an account with this email address. Log in to accept the invitation.</p>
+<a href="{{ url_for('employer.login', next=url_for('team.join', token=token)) }}" class="btn btn-accent btn-block mt-6"><span class="btn-label">Log in and join</span></a>
+{% else %}
+<form method="post" action="{{ url_for('team.join', token=token) }}" data-auth-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if state == 'new' %}
+  <input type="email" name="username" value="{{ invite.email }}" autocomplete="username" hidden>
+  {{ password_field('password', 'Password', errors, placeholder='Create a password', autocomplete='new-password', hint='At least 8 characters, with a letter and a number.') }}
+  {{ password_field('password_confirm', 'Confirm password', errors, placeholder='Same password again', autocomplete='new-password', same_as='password') }}
+  {% endif %}
+  <button type="submit" class="btn btn-accent btn-block mt-6"><span class="btn-label">Join the team</span><i data-lucide="arrow-right" class="w-4 h-4"></i></button>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

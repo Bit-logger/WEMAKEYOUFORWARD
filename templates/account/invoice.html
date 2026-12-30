@@ -50,6 +50,7 @@
     </table>
     {% if invoice.refunded %}
     <p class="text-sm mt-4">Refunded: <strong>A${{ '%.2f'|format(invoice.refunded) }}</strong>{% if invoice.payment_amount != invoice.amount %} of the A${{ '%.2f'|format(invoice.payment_amount) }} payment for several jobs{% endif %}</p>
+    {% if invoice.back %}<p class="text-sm">Total after refund: <strong>A${{ '%.2f'|format(invoice.amount - invoice.back) }}</strong></p>{% endif %}
     {% endif %}
     <p class="text-xs mt-8">{{ 'The price includes GST of one eleventh.' if taxed else 'This is a record of your payment. It is not a tax invoice. Contact us if you need one.' }}</p>
   </article>

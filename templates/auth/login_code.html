@@ -1,0 +1,19 @@
+{% extends "auth/_layout.html" %}
+{% from "auth/_macros.html" import flashes, text_field with context %}
+{% block title %}Enter your code — JOBFLEX{% endblock %}
+
+{% block card %}
+<h1 class="auth-title">Enter your code</h1>
+<p class="auth-sub">Open your authenticator app and enter the 6 numbers for JOBFLEX.</p>
+{{ flashes() }}
+<form method="post" action="{{ url_for('account.login_code', role=role) }}" data-auth-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+  {{ text_field('code', 'Code', '', errors, placeholder='123456', autocomplete='one-time-code', icon='shield-check', maxlength=20, hint='No phone with you? Enter one of your recovery codes.') }}
+  <button type="submit" class="btn btn-accent btn-block mt-6"><span class="btn-label">Login</span><i data-lucide="arrow-right" class="w-4 h-4"></i></button>
+</form>
+<form method="post" action="{{ url_for(cfg.bp ~ '.logout') }}" class="auth-foot">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="auth-link">Cancel</button>
+</form>
+{% endblock %}

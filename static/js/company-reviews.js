@@ -14,6 +14,12 @@
   const reloadSoon = () => window.setTimeout(() => window.location.reload(), 1500);     // time to read the message
 
   document.addEventListener('submit', async (e) => {
+    const reply = e.target.closest('[data-review-reply]');
+    if (reply) {
+      e.preventDefault();
+      if (await post(`/api/reviews/${reply.dataset.reviewReply}/reply`, { reply: reply.reply.value })) reloadSoon();
+      return;
+    }
     const form = e.target.closest('[data-review-form]');
     if (!form) return;
     e.preventDefault();

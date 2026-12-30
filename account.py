@@ -5,15 +5,21 @@ Addresses start with the role (/seeker/... or /employer/...), so a link in an em
 import json
 from functools import wraps
 
-from flask import Blueprint, Response, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, Response, flash, jsonify, redirect, render_template, request, session, url_for
 
+import admin_auth
 import auth_common
+import email_change
+import employer_auth
 import encryption
 import job_store
 import security
+import seeker_auth
 import seeker_store
-from db import end_sessions, get_db
-from employer_auth import current_employer
+import two_step
+import validators
+from db import end_sessions, get_db, get_employer
+from employer_auth import current_employer, current_login, is_owner
 from seeker_auth import current_seeker
 
 bp = Blueprint("account", __name__)
@@ -26,11 +32,21 @@ def _check_csrf():
         return auth_common.csrf_bounce("index")
 
 
+def personal(view):
+    """Like signed_in, but `me` is the row of the person, not of the company: email address, password, two-step login."""
+    @wraps(view)
+    def wrapped(role, me, **kwargs):
+        return view(role=role, me=current_login() if role == "employer" else me, **kwargs)
+    return signed_in(wrapped)
+
+
 def signed_in(view):
     """Pass the signed-in account's row to the view as `me`, or ask for the login that matches the address."""
     @wraps(view)
     def wrapped(role, **kwargs):
         me = current_employer() if role == "employer" else current_seeker()
+        if not me and auth_common.wants_json():
+            return jsonify({"ok": False, "error": "Please log in."}), 401
         if not me:
             flash("Log in to continue.", "info")
             return redirect(url_for(f"{role}.login", next=request.full_path.rstrip("?") if request.method == "GET" else None))
@@ -42,15 +58,23 @@ def signed_in(view):
 
 # ------------------------------------------------------------- settings --
 @bp.get(f"/{ROLES}/account")
-@signed_in
+@personal
 def settings(role, me):
-    return render_template("account/settings.html", role=role, me=me,
-                           jobs=job_store.jobs_for_employer(me) if role == "employer" else [],
+    return _settings_page(role, me)
+
+
+def _settings_page(role, me, errors=None, new_email=""):
+    if email_change.check(me):
+        flash("Your new email address is confirmed. Use it to log in from now on.", "success")
+        return redirect(url_for("account.settings", role=role))
+    return render_template("account/settings.html", role=role, me=me, errors=errors or {}, new_email=new_email,
+                           jobs=job_store.jobs_for_employer(current_employer()) if role == "employer" else [],
+                           owner=role == "seeker" or is_owner(), two_step=two_step.enabled(me),
                            email_on=me.get("email_notifications") is not False)
 
 
 @bp.post(f"/{ROLES}/account/emails")
-@signed_in
+@personal
 def save_emails(role, me):
     on = request.form.get("email_notifications") == "on"
     try:
@@ -62,7 +86,7 @@ def save_emails(role, me):
 
 
 @bp.post(f"/{ROLES}/account/password/reset")
-@signed_in
+@personal
 def send_password_link(role, me):
     auth_common.request_password_reset(me["email"], f"{role}.reset_password")
     flash("Check your email for a link to choose a new password.", "success")
@@ -70,7 +94,7 @@ def send_password_link(role, me):
 
 
 @bp.post(f"/{ROLES}/account/signout")
-@signed_in
+@personal
 def sign_out_everywhere(role, me):
     if not end_sessions(me["email"]):
         flash("We couldn't sign you out everywhere. Please try again.", "error")
@@ -80,15 +104,102 @@ def sign_out_everywhere(role, me):
     return redirect(url_for(f"{role}.login"))
 
 
+# --------------------------------------------------------- email address --
+@bp.post(f"/{ROLES}/account/email")
+@personal
+def change_email(role, me):
+    if not email_change.available(me):
+        flash(NOT_YET, "error")
+        return redirect(url_for("account.settings", role=role))
+    new = validators.normalise_email(request.form.get("new_email"))
+    if security.too_often(("email-change", role, me["id"]), 5, 900):
+        errors = {"form": email_change.SEND_LIMIT}
+    else:
+        errors = email_change.start(role, me, new, request.form.get("password", ""))
+    if errors:
+        return _settings_page(role, me, errors, new), 422
+    _tell(me, "Your JOBFLEX email address is being changed",
+          f"somebody who knows your password asked to change the email address of your JOBFLEX account to {new}.")
+    flash(f"We sent a link to {new}, and maybe one to your old address. Open every link. Your address changes after that.", "success")
+    return redirect(url_for("account.settings", role=role))
+
+
+NOT_YET = "This is not available yet. Please try again later."
+
+
+def _tell(me, subject, what):
+    """A security email. It is sent whatever the email settings are."""
+    auth_common.in_background(auth_common.email_with_retry, me["email"], subject,
+                              f"Hello,\n\n{what}\n\nIf this was not you, choose a new password now and contact us.")
+
+
+# --------------------------------------------------------- two-step login --
+@bp.route(f"/{ROLES}/login/code", methods=["GET", "POST"])
+def login_code(role):
+    """The second step after the password (two_step.py)."""
+    next_url = auth_common.safe_next(request.values.get("next"))
+    if not two_step.waiting(role):
+        flash("Log in with your password first.", "info")
+        return redirect(url_for(f"{role}.login", next=next_url))
+    error = None
+    if request.method == "POST":
+        row, error = finish_login(role, request.form.get("code", ""))
+        if row:
+            return (employer_auth if role == "employer" else seeker_auth)._after_login(row, next_url)
+    cfg = (employer_auth if role == "employer" else seeker_auth).CFG
+    return render_template("auth/login_code.html", cfg=cfg, role=role, next_url=next_url,
+                           errors={"code": error} if error else {}), 200 if not error else 422
+
+
+def finish_login(role, code):
+    """Sign in the person who is waiting for the second step. Returns (row or None, error message)."""
+    account_id = two_step.waiting(role)
+    row = (get_employer if role == "employer" else seeker_store.get_seeker)(account_id)
+    if not row:
+        session.pop("two_step", None)
+        return None, "Log in with your password first."
+    if two_step.enabled(row) and (error := two_step.verify(role, row, code)):
+        return None, error
+    (employer_auth if role == "employer" else seeker_auth)._start_session(row["id"])
+    return row, None
+
+
+@bp.route(f"/{ROLES}/account/two-step", methods=["GET", "POST"])
+@personal
+def two_step_login(role, me):
+    if not two_step.available(me):
+        flash(NOT_YET, "error")
+        return redirect(url_for("account.settings", role=role))
+    error, codes, code = None, None, request.form.get("code", "")
+    if request.method == "POST" and two_step.enabled(me):
+        error = two_step.verify(role, me, code)
+        if not error:
+            two_step.turn_off(role, me["id"])
+            _tell(me, "Two-step login is off", "two-step login was turned off for your JOBFLEX account.")
+            flash("Two-step login is off.", "success")
+            return redirect(url_for("account.settings", role=role))
+    elif request.method == "POST":
+        codes = two_step.turn_on(role, me, code)
+        if codes:
+            _tell(me, "Two-step login is on", "two-step login was turned on for your JOBFLEX account.")
+        else:
+            error = "That code is not right. Check that you scanned the picture below, and enter the code your app shows now."
+    secret = None if codes or two_step.enabled(me) else two_step.new_secret()
+    return render_template(
+        "account/two_step.html", role=role, on=two_step.enabled(me), codes=codes, error=error, secret=secret,
+        qr=secret and admin_auth.totp_qr_svg(admin_auth.otpauth_uri(me["email"], secret, "JOBFLEX"))), 422 if error else 200
+
+
 # ------------------------------------------------------- download my data --
 DATA = {"seeker": ("applications", "saved_jobs", "saved_searches", "seeker_resumes", "seeker_cvs", "seeker_interview_plans",
                    "company_reviews", "notifications"),
         "employer": ("companies", "jobs", "job_orders", "notifications")}
-INTERNAL = ("password_hash", "google_sub", "storage_path", "sessions_valid_after")
+INTERNAL = ("password_hash", "google_sub", "storage_path", "sessions_valid_after", "totp_secret", "totp_last_step",
+            "recovery_codes", "new_email_user")
 
 
 @bp.get(f"/{ROLES}/account/data")
-@signed_in
+@personal
 def download_data(role, me):
     """Everything JOBFLEX keeps about this account, as one file (Australian Privacy Principle 12)."""
     if security.too_often(("data", role, me["id"]), 5):

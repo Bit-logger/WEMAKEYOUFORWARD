@@ -9,12 +9,13 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, request
 
+import inbox
 import job_store
 import security
 import seeker_store
 import validators as v
-from db import already_exists, company_key, get_db, schema_missing
-from employer_auth import current_employer
+from db import already_exists, company_key, get_db, possible_id, schema_missing
+from employer_auth import current_company, current_employer, employer_required
 from seeker_auth import current_seeker, seeker_required
 
 log = logging.getLogger(__name__)
@@ -24,6 +25,7 @@ WAITING, PUBLISHED, HIDDEN = "Waiting", "Published", "Hidden"
 STATUSES = {WAITING: "Waiting for you", PUBLISHED: "Published", HIDDEN: "Hidden"}
 RATINGS = {5: "Excellent", 4: "Good", 3: "Okay", 2: "Poor", 1: "Very poor"}
 MAX_TITLE, MIN_BODY, MAX_BODY = 100, 30, 2000
+MIN_REPLY, MAX_REPLY = 10, 1000
 PAGE_SIZE = 25
 NOT_READY = "Reviews are not available yet."
 
@@ -39,16 +41,33 @@ def _average(values):
 # ------------------------------------------------------------- reading --
 def published(key):
     """The published reviews of a company, newest first. None when they cannot be read (the page then leaves them out)."""
-    try:
-        return _table().select("id,rating,title,body,created_at").eq("company_key", key).eq("status", PUBLISHED) \
+    def read(columns):
+        return _table().select(columns).eq("company_key", key).eq("status", PUBLISHED) \
             .order("id", desc=True).limit(200).execute().data or []
+    try:
+        try:
+            rows = read("id,rating,title,body,created_at,reply,reply_status")
+        except Exception as exc:
+            if not schema_missing(exc):
+                raise
+            rows = read("id,rating,title,body,created_at")          # before migration_018: no replies yet
+        for r in rows:
+            r["my_reply"], r["my_reply_status"] = r.get("reply") or "", r.pop("reply_status", None)
+            r["reply"] = r["my_reply"] if r["my_reply_status"] == PUBLISHED else ""
+        return rows
     except Exception as exc:
         log.warning("Company reviews not readable (%s)", type(exc).__name__)
         return None
 
 
-def summary(rows):
-    return _average([r["rating"] for r in rows or []])
+def rating(key):
+    """Average and number of ALL published reviews of a company (the page itself lists the newest 200)."""
+    try:
+        return _average([r["rating"] for r in job_store._all_rows(
+            lambda: _table().select("id,rating").eq("company_key", key).eq("status", PUBLISHED).order("id"))])
+    except Exception as exc:
+        log.warning("Company rating not readable (%s)", type(exc).__name__)
+        return None
 
 
 def all_ratings():
@@ -90,7 +109,11 @@ def rename_company(old, new):
 
 
 def own(seeker_id, key):
-    rows = _table().select("*").eq("seeker_id", seeker_id).eq("company_key", key).limit(1).execute().data
+    try:
+        rows = _table().select("*").eq("seeker_id", seeker_id).eq("company_key", key).limit(1).execute().data
+    except Exception as exc:                    # the page leaves the reviews out then
+        log.warning("Own review not readable (%s)", type(exc).__name__)
+        rows = None
     return rows[0] if rows else None
 
 
@@ -107,10 +130,8 @@ def api_save(key):
     company = applied_company(me["id"], key)
     if not company:
         return _refused("Only people who applied to this company through JOBFLEX can review it.", 403)
-    try:
-        rating = int(form.get("rating") or 0)
-    except (TypeError, ValueError, OverflowError):
-        rating = 0
+    raw = form.get("rating")
+    rating = int(raw) if type(raw) is int or isinstance(raw, str) and raw in ("1", "2", "3", "4", "5") else 0
     if rating not in RATINGS:
         return _refused("Choose a rating.")
     title = v.clean_text(str(form.get("title") or ""), MAX_TITLE + 1)
@@ -157,6 +178,30 @@ def api_report(review_id):
     return jsonify({"ok": True, "message": "Thank you. Our team will look at this review."})
 
 
+@bp.post("/api/reviews/<int:review_id>/reply")
+@employer_required
+def api_reply(review_id):
+    """The company answers a public review. An admin checks the answer before it is shown."""
+    form = request.get_json(silent=True)
+    text = (form if isinstance(form, dict) else {}).get("reply")
+    text = text.replace("\r\n", "\n").strip() if isinstance(text, str) else ""
+    company = current_company()
+    rows = _table().select("id,company_key").eq("id", review_id).eq("status", PUBLISHED).limit(1).execute().data \
+        if possible_id(review_id) and company else None
+    if not rows or rows[0]["company_key"] != company_key(company["name"]):
+        return _refused("This is not a public review of your company.", 404)
+    if not MIN_REPLY <= len(text) <= MAX_REPLY:
+        return _refused(f"Write {MIN_REPLY} to {MAX_REPLY:,} characters.")
+    try:
+        _table().update({"reply": text, "reply_status": WAITING, "reply_at": datetime.now(timezone.utc).isoformat()}) \
+            .eq("id", review_id).execute()
+    except Exception as exc:
+        if not schema_missing(exc):
+            raise
+        return _refused("Replies are not available yet.", 503)
+    return jsonify({"ok": True, "message": "Thank you. We check each reply before it is shown."})
+
+
 # --------------------------------------------------------------- admin --
 def admin_page(status="", page=1):
     query = _table().select("*", count="exact")
@@ -173,7 +218,33 @@ def admin_page(status="", page=1):
 
 
 def set_status(review_id, status):
-    return bool(_table().update({"status": status}).eq("id", review_id).execute().data)
+    """Publish or hide. The writer hears about it, and the company about a new public review (never who wrote it)."""
+    before = _table().select("id,status").eq("id", review_id).limit(1).execute().data
+    rows = _table().update({"status": status}).eq("id", review_id).execute().data
+    if not rows or not before:
+        return False
+    if before[0]["status"] != status:
+        r, link = rows[0], f"/companies/{rows[0]['company_key']}#reviews"
+        online = status == PUBLISHED
+        inbox.notify("seeker", r["seeker_id"], "review", f"Your review is {'online' if online else 'not shown'}: {r['company']}",
+                     f"We checked your review of {r['company']} and published it. Your name is not shown." if online else
+                     f"Your review of {r['company']} is not shown. You can change it and send it again.", link)
+        owner = _owner(r["company_key"]) if online else None
+        if owner:
+            inbox.notify("employer", owner, "review", "New review of your company",
+                         "A review of your company is online. You can write a reply on your company page.", link)
+    return True
+
+
+def _owner(key):
+    """The employer behind a company page."""
+    job = next((j for j in job_store.all_jobs() if j.get("employer_id") and company_key(j["company"]) == key), None)
+    return job and job["employer_id"]
+
+
+def set_reply_status(review_id, status):
+    rows = _table().select("id,reply").eq("id", review_id).limit(1).execute().data
+    return bool(rows and rows[0].get("reply") and _table().update({"reply_status": status}).eq("id", review_id).execute().data)
 
 
 def delete(review_id):

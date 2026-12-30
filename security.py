@@ -1,12 +1,12 @@
 """Additional baseline security controls for JOBFLEX Flask."""
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from functools import wraps
 import os
 import secrets
 import time
 from urllib.parse import quote, urlsplit
 
-from flask import abort, current_app, g, redirect, request
+from flask import abort, current_app, g, redirect, request, session
 
 _hits = defaultdict(deque)
 
@@ -23,6 +23,24 @@ def too_often(key, limit, seconds=60):
         for k in [k for k, times in list(_hits.items()) if not times or now - times[-1] > 3600]:
             _hits.pop(k, None)
     return False
+
+
+_pages = {"minute": 0, "count": Counter()}
+UNLIMITED = ("/static/", "/healthz", "/readyz", "/stripe/webhook")
+
+
+def _visitors_too_fast():
+    """Every address of the site: at most PAGE_RATE_LIMIT_PER_MINUTE requests a minute from one internet address, and half
+    of that for one account (per server process). An office or a mobile network shares one internet address, so people who
+    are signed in are counted by account only."""
+    limit = int(os.getenv("PAGE_RATE_LIMIT_PER_MINUTE", "600"))
+    who = next(((role, session[role]) for role in ("seeker_id", "employer_id") if session.get(role)), None)
+    minute = int(time.time() // 60)
+    if _pages["minute"] != minute:
+        _pages.update(minute=minute, count=Counter())
+    key = who or request.remote_addr or "unknown"
+    _pages["count"][key] += 1
+    return _pages["count"][key] > (limit // 2 if who else limit)
 
 
 def csp_nonce():
@@ -100,12 +118,12 @@ def install_security(app, admin_prefix=None):
 
     @app.before_request
     def basic_rate_limit():
-        # Per-IP limit on credential endpoints only (sign in / register / password reset / admin sign-in).
-        # Normal page views are NOT limited here: many real users can share one office/mobile-carrier IP, and
-        # the old rule (every /seeker and /employer page, 60 a minute) returned 429 to them under load.
         path = request.path.lower()
+        if not path.startswith(UNLIMITED) and _visitors_too_fast():
+            abort(429)
+        # Much stricter, per internet address: sign in / register / password reset / admin sign-in.
         if request.method == "POST" and (
-                path.endswith(("/login", "/register", "/forgot", "/verify")) or "/reset" in path
+                path.endswith(("/login", "/login/code", "/register", "/forgot", "/verify")) or "/reset" in path
                 or path.startswith(("/auth", "/api/auth"))):
             if too_often((request.remote_addr or "unknown", path), int(os.getenv("AUTH_RATE_LIMIT_PER_MINUTE", "20"))):
                 abort(429)

@@ -129,12 +129,33 @@ def country_name(code):
 
 def location_matches(query, location):
     """True if a job/profile location satisfies a typed or picked location ("Hyderabad, Telangana, India" or "Hyd").
-    City/area (first part) is what has to match; this keeps old short names such as 'Sydney, NSW' working."""
+    City/area (first part) is what has to match; this keeps old short names such as 'Sydney, NSW' working.
+    When both name a country or an Australian state, these must agree: Perth in Scotland is not Perth in Australia."""
     q = [_fold(t) for t in str(query or "").split(",") if t.strip()]
     if not q:
         return True
     loc = _fold(location)
-    return q[0] in loc or all(t in loc for t in q)
+    if all(t in loc for t in q):
+        return True
+    if q[0] not in loc:
+        return False
+    parts = [t.strip() for t in loc.split(",")]
+    for known in (_country_words(), _AU_STATES):
+        mine, theirs = {known[t] for t in q if t in known}, {known[t] for t in parts if t in known}
+        if mine and theirs and not mine & theirs:
+            return False
+    return True
+
+
+_AU_STATES = {name: code for code, long in {
+    "nsw": "new south wales", "vic": "victoria", "qld": "queensland", "wa": "western australia", "sa": "south australia",
+    "tas": "tasmania", "act": "australian capital territory", "nt": "northern territory"}.items() for name in (code, long)}
+
+
+@lru_cache(maxsize=1)
+def _country_words():
+    """{"australia": "AU", "uk": "GB", ...}"""
+    return {**{_fold(c["n"]): c["c"] for c in countries()}, "uk": "GB", "usa": "US", "uae": "AE"}
 
 
 # --------------------------------------------------------------------- API --

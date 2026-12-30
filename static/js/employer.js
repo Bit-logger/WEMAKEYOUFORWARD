@@ -35,7 +35,8 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
   // A new job is kept in this browser while it is typed, and in the cart as soon as the details are complete.
   const unsaved = `jobflex-new-job:${form.dataset.account}`;
   let draft = JSON.parse(form.dataset.draft || '{}');
-  if (!draft.id) {
+  const copied = 'copied' in form.dataset;      // a copy of another job: the unfinished new job in this browser stays untouched
+  if (!draft.id && !copied) {
     try { draft = JSON.parse(localStorage.getItem(unsaved)) || {}; } catch (e) { draft = {}; }
     if (draft.location) form.querySelector('[data-name=location]').dataset.value = draft.location;
     form.addEventListener('input', keep);
@@ -52,8 +53,8 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
     field.value = Array.isArray(value) ? value.join(name === 'skills' ? ', ' : '\n') : value;
   });
 
-  // Questions of a job kept in this browser. (Those of a saved draft are already on the page.)
-  if (!jobId && draft.questions) {
+  // Questions of a job kept in this browser. (Those of a saved draft or a copy are already on the page.)
+  if (!jobId && !copied && draft.questions) {
     const list = form.querySelector('[data-question-list]');
     JSON.parse(draft.questions).forEach((q) => {
       form.querySelector('[data-question-add]').click();
@@ -73,7 +74,7 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
     if (!res.ok || !saved.ok) throw new Error(saved.error || 'Could not save the job.');
     if (jobId) return;
     jobId = saved.job_id;
-    localStorage.removeItem(unsaved);
+    if (!copied) localStorage.removeItem(unsaved);
     history.replaceState(null, '', `/post-job?job=${jobId}`);       // reloading the page opens the saved job again
   }
 
@@ -84,24 +85,24 @@ window.jobflexPayAndPublish = async function (pkg, jobId) {
       const label = el.querySelector('.step-label');
       if (idx < currentStep) {
         circle.classList.add('bg-mint', 'border-mint', 'text-white');
-        circle.classList.remove('border-white/20', 'text-cream/40', 'bg-indigo', 'border-indigo');
+        circle.classList.remove('border-white/20', 'text-cream/65', 'bg-indigo', 'border-indigo');
         circle.style.background = ''; circle.style.borderColor = '';
         circle.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>';
         label.classList.add('text-cream', 'font-medium');
-        label.classList.remove('text-cream/50');
+        label.classList.remove('text-cream/65');
       } else if (idx === currentStep) {
-        circle.classList.remove('border-white/20', 'text-cream/40', 'bg-mint', 'border-mint');
+        circle.classList.remove('border-white/20', 'text-cream/65', 'bg-mint', 'border-mint');
         circle.style.background = 'var(--indigo)'; circle.style.borderColor = 'var(--indigo)'; circle.style.color = 'white';
         circle.textContent = idx;
         label.classList.add('text-cream', 'font-medium');
-        label.classList.remove('text-cream/50');
+        label.classList.remove('text-cream/65');
       } else {
         circle.classList.remove('bg-mint', 'border-mint', 'text-white');
         circle.style.background = ''; circle.style.borderColor = ''; circle.style.color = '';
-        circle.classList.add('border-white/20', 'text-cream/40');
+        circle.classList.add('border-white/20', 'text-cream/65');
         circle.textContent = idx;
         label.classList.remove('text-cream', 'font-medium');
-        label.classList.add('text-cream/50');
+        label.classList.add('text-cream/65');
       }
     });
   }

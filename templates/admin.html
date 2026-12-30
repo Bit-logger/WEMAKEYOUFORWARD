@@ -10,7 +10,7 @@
     <span class="icon-badge icon-badge-rose w-11 h-11"><i data-lucide="shield-check" class="w-5 h-5"></i></span>
     <div>
       <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">Marketplace overview</h1>
-      <p class="text-sm text-cream/50 mt-1">Platform health, moderation queue and revenue.</p>
+      <p class="text-sm text-cream/65 mt-1">Platform health, moderation queue and revenue.</p>
     </div>
   </div>
 
@@ -166,7 +166,7 @@
                       <p class="font-semibold text-navy">{{ s.full_name or 'Job Seeker' }}</p>
                       <p class="text-ink/50 text-[11px]">{{ s.email }}</p>
                     </td>
-                    <td class="text-ink/60">{{ s.created_at[:10] if s.created_at else '' }}</td>
+                    <td class="text-ink/60">{{ s.created_at|nice_date }}</td>
                     <td class="text-right">
                       <button type="button" class="btn btn-ghost btn-sm text-amber hover:bg-amber/10 !p-1.5" data-delete-resume="{{ s.id }}" data-email="{{ s.email }}" title="Delete stored resume / uploaded file content">
                         <i data-lucide="file-x" class="w-3.5 h-3.5"></i>
@@ -198,13 +198,15 @@
                   {% for e in employers %}
                   <tr data-user-row="employer-{{ e.id }}">
                     <td>
-                      <p class="font-semibold text-navy">{{ e.companies.name if (e.companies and e.companies.name) else 'Employer' }}</p>
+                      <p class="font-semibold text-navy">{{ 'Team of ' ~ e.team_of if e.team_of else e.companies.name if (e.companies and e.companies.name) else 'Employer' }}</p>
                       <p class="text-ink/50 text-[11px]">{{ e.email }}</p>
                     </td>
-                    <td class="text-ink/60">{{ e.created_at[:10] if e.created_at else '' }}</td>
+                    <td class="text-ink/60">{{ e.created_at|nice_date }}</td>
                     <td class="text-right">
+                      {% if not e.team_of %}
                       <button type="button" class="btn btn-soft btn-sm" data-employer-history="{{ e.id }}" aria-expanded="false">History</button>
                       <button type="button" class="btn btn-soft btn-sm" data-employer-message="{{ e.id }}" data-email="{{ e.email }}">Message</button>
+                      {% endif %}
                       <button type="button" class="btn btn-ghost btn-sm text-rose hover:bg-rose/10 !p-1.5" data-delete-user="{{ e.id }}" data-user-type="employer" data-email="{{ e.email }}" title="Delete employer account">
                         <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                       </button>

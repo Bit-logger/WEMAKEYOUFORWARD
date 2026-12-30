@@ -1,8 +1,8 @@
 {# Four small cards on the job seeker dashboard. `insights` comes from insights.for_seeker(). #}
-{% macro job_row(j, note, cls='text-cream/55') %}
+{% macro job_row(j, note, cls='text-cream/65') %}
 <li>
   <a href="{{ url_for('job_details', job_id=j.id) }}" class="flex items-center gap-3 p-3 rounded-xl border border-white/10 bg-white/[0.03] hover:border-white/20">
-    <span class="w-9 h-9 rounded-lg text-white font-bold text-[11px] inline-flex items-center justify-center shrink-0 ring-1 ring-white/15" {{ css_style('background:' ~ j.company_color) }}>{{ j.company_initials }}</span>
+    <span class="w-9 h-9 rounded-lg text-white font-bold text-[11px] inline-flex items-center justify-center shrink-0 ring-1 ring-white/15" data-bg="{{ j.company_color }}">{{ j|company_mark }}</span>
     <span class="min-w-0 flex-1">
       <span class="block text-sm font-semibold text-white truncate">{{ j.title }}</span>
       <span class="block text-[11px] truncate {{ cls }}">{{ note }}</span>
@@ -14,19 +14,19 @@
 {% macro card(icon, title, text) %}
 <section class="nx-glass p-5 nx-reveal">
   <h2 class="nx-h text-[15px] flex items-center gap-2"><i data-lucide="{{ icon }}" class="w-4 h-4 text-mint"></i> {{ title }}</h2>
-  <p class="text-xs text-cream/55 mt-1 mb-4">{{ text }}</p>
+  <p class="text-xs text-cream/65 mt-1 mb-4">{{ text }}</p>
   {{ caller() }}
 </section>
 {% endmacro %}
 
-{% macro empty(text) %}<div class="nx-empty"><p class="text-xs text-cream/55">{{ text }}</p></div>{% endmacro %}
+{% macro empty(text) %}<div class="nx-empty"><p class="text-xs text-cream/65">{{ text }}</p></div>{% endmacro %}
 
 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 [&>*]:min-w-0" id="insights">
   {% call card('trending-up', 'Skills employers want', 'Asked for in jobs that match you, not in your profile yet') %}
     {% if insights.skills %}
     <ul class="space-y-2.5 text-xs">
       {% for skill, n in insights.skills %}
-      <li class="flex justify-between gap-2"><span class="font-semibold text-white truncate">{{ skill }}</span><span class="text-cream/55 shrink-0">{{ n }} job{{ 's' if n != 1 }}</span></li>
+      <li class="flex justify-between gap-2"><span class="font-semibold text-white truncate">{{ skill }}</span><span class="text-cream/65 shrink-0">{{ n }} job{{ 's' if n != 1 }}</span></li>
       {% endfor %}
     </ul>
     <a href="{{ url_for('seeker.profile', edit='skills') }}" class="nx-link text-xs mt-4">Have one of these? Add it <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
@@ -36,13 +36,13 @@
   {% call card('hourglass', 'Closing soon', 'Saved and matching jobs that end within 7 days') %}
     {% if insights.closing %}
     <ul class="space-y-2.5">{% for j in insights.closing %}{{ job_row(j, 'Last day to apply' if j.days_left == 1 else j.days_left ~ ' days left', 'text-amber') }}{% endfor %}</ul>
-    {% else %}{{ empty('Nothing closes this week.') }}{% endif %}
+    {% else %}{{ empty('Nothing closes this week.') }}<a href="{{ url_for('jobs') }}" class="nx-link text-xs mt-4">See new jobs <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>{% endif %}
   {% endcall %}
 
   {% call card('circle-dollar-sign', 'Salary for your matches', 'What the job ads that match you offer per year') %}
     {% if insights.salary.enough %}
     <p class="font-display font-extrabold text-2xl text-white">${{ '{:,}'.format(insights.salary.middle|int) }}</p>
-    <p class="text-xs text-cream/55 mt-1">Usual range ${{ '{:,}'.format(insights.salary.low|int) }} to ${{ '{:,}'.format(insights.salary.high|int) }}, from {{ insights.salary.ads }} ads</p>
+    <p class="text-xs text-cream/65 mt-1">Usual range ${{ '{:,}'.format(insights.salary.low|int) }} to ${{ '{:,}'.format(insights.salary.high|int) }}, from {{ insights.salary.ads }} ads</p>
     {% else %}{{ empty('Shown once at least 5 matching jobs in Australia state a yearly salary.') }}{% endif %}
     <a href="{{ url_for('salary_guide_page') }}" class="nx-link text-xs mt-4">Open the salary guide <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
   {% endcall %}

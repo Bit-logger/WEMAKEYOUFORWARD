@@ -40,6 +40,7 @@ import data
 import job_alerts
 import job_store
 import price_plans
+import site_content
 import validators
 from db import get_db, schema_missing
 from price_plans import PricesUnavailable, number
@@ -404,7 +405,8 @@ def record_failure(pi, md, cents, cur):
 
 
 def record_refund(charge):
-    """Stripe reported a refund: mark the payment. (The job ad itself is left for the admin to decide.)"""
+    """Stripe reported a refund: mark the payment and tell the employer. After a full refund the time it paid for ends;
+    after a part of the money the admin decides about the job."""
     pi, back, total = _intent_id(charge), int(charge.get("amount_refunded") or 0), int(charge.get("amount") or 0)
     if not pi or back <= 0:
         return
@@ -416,13 +418,37 @@ def record_refund(charge):
         if not row:
             log.warning("Refund for a payment that is not in the list")
             return
-        back = max(back, _minor(row.get("refunded_amount") or 0))      # events can arrive in any order
+        before = _minor(row.get("refunded_amount") or 0)
+        back = max(back, before)                                       # events can arrive in any order
+        full = back >= total
+        # First, so that Stripe's next try does it again if it fails. Not when Stripe repeats a message: an admin may
+        # have put the job online again.
+        ended = job_store.end_refunded(row["stripe_session_id"]) if full and row["status"] != "refunded" else 0
         _update_payment(row["stripe_session_id"], payment_intent=pi, refunded_amount=float(Decimal(back) / 100),
-                        status="refunded" if back >= total else "part_refunded")
+                        status="refunded" if full else "part_refunded")
+        job_store.refund_orders(row["stripe_session_id"], back / 100, float(row.get("amount") or 0))
+        if back > before:
+            _tell_refunded(row, back - before, ended)
     except Exception as exc:
         if not schema_missing(exc):
             raise
         log.error("Refund not recorded - run supabase/migration_008_admin_control.sql")
+
+
+def _tell_refunded(payment, cents, ended):
+    """A receipt, so it is sent whatever the email settings are."""
+    from db import get_employer
+    employer = get_employer(payment["employer_id"]) if payment.get("employer_id") else None
+    if not employer or employer.get("is_demo"):
+        return
+    money, base = f"A${Decimal(cents) / 100:.2f}", auth_common.public_base()
+    auth_common.in_background(auth_common.email_with_retry, employer["email"], f"Your refund of {money} has been made", "\n\n".join(filter(None, [
+        "Hello,", f"we refunded {money} for: {payment.get('description') or 'your job ad'}.",
+        "The money goes back to the payment method you used. It usually takes 5 to 10 business days to appear, depending on your bank.",
+        ended and ("The job is" if ended == 1 else f"The {ended} jobs are") + " offline now. Your applicants stay in your "
+        "dashboard, where you can also post again.",
+        base and f"See your invoices: {base}/employer/billing",
+        f"Questions? Write to {site_content.values('contact')['support_email']}."])))
 
 
 def record_dispute(dispute, closed):
@@ -440,6 +466,7 @@ def record_dispute(dispute, closed):
     elif dispute.get("status") == "lost" and row["status"] in ("disputed", "paid"):      # not when Stripe says it twice
         back = min(float(row["amount"]), float(Decimal(int(dispute.get("amount") or 0)) / 100) + float(back))
         _update_payment(sid, status="refunded" if back >= float(row["amount"]) else "part_refunded", refunded_amount=back)
+        job_store.refund_orders(sid, float(back), float(row["amount"]))
     elif row["status"] == "disputed":
         _update_payment(sid, status="part_refunded" if back else "paid")
 

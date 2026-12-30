@@ -274,7 +274,7 @@ def mark_initialized(admin):
 
 # ----------------------------------------------------------------------------------------- admins --
 def _email_key(email):
-    return hashlib.sha256((email or "").strip().lower().encode()).hexdigest()
+    return hashlib.sha256(str(email or "").strip().lower().encode()).hexdigest()
 
 
 def normalise_email(email):

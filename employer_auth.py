@@ -20,7 +20,11 @@ from flask import (Blueprint, current_app, flash, g, jsonify, redirect, render_t
 from werkzeug.security import generate_password_hash
 
 import auth_common as ac
+import company_logo
+import session_end
 import db
+import email_change
+import two_step
 import validators as v
 from auth_common import csrf_token, safe_next  # noqa: F401  (csrf_token is exported to templates)
 
@@ -31,6 +35,7 @@ bp = Blueprint("employer", __name__, url_prefix="/employer")
 CFG = {
     "bp": "employer",
     "page_label": "Employer",
+    "tagline": "Find your next great hire",
     "ask_name": False,
     "register_title": "Create employer account",
     "register_sub": "Join employers around the world hiring great talent.",
@@ -46,15 +51,29 @@ CFG = {
 
 
 # ------------------------------------------------------------- helpers --
-def current_employer():
-    """The signed-in employer row, or None. Cached for the request."""
-    if "employer" not in g:
-        g.employer = db.get_employer(session.get("employer_id"))
-        if g.employer and not ac.session_is_current(g.employer):
-            g.employer = None
-        if g.employer is None:
+def current_login():
+    """The signed-in person's own row: their email address, password and two-step login. None when signed out."""
+    if "employer_login" not in g:
+        g.employer_login = db.get_employer(session.get("employer_id"))
+        if g.employer_login and not ac.session_is_current(g.employer_login):
+            g.employer_login = None
+        if g.employer_login is None:
             session.pop("employer_id", None)
+    return g.employer_login
+
+
+def current_employer():
+    """The company account this person works for, or None: their own, or the one a colleague invited them to (team.py).
+    Jobs, applicants, messages and payments belong to it. Cached for the request."""
+    if "employer" not in g:
+        me = current_login()
+        g.employer = db.get_employer(me["owner_id"]) if me and me.get("owner_id") else me
     return g.employer
+
+
+def is_owner():
+    """This person opened the company account, so they decide about the profile, the team and deleting it."""
+    return bool(current_login()) and not current_login().get("owner_id")
 
 
 def current_company():
@@ -115,8 +134,18 @@ def _start_session(employer_id):
     db.touch_login(employer_id)
 
 
+def begin_session(emp):
+    """The password (or Google) is right. With two-step login the code comes first: see account.login_code."""
+    if two_step.enabled(emp):
+        two_step.hold("employer", emp["id"])
+    else:
+        _start_session(emp["id"])
+
+
 def _after_login(emp, next_url):
-    if not emp["onboarding_complete"]:
+    if two_step.waiting("employer"):
+        return redirect(url_for("account.login_code", role="employer", next=next_url))
+    if not emp["onboarding_complete"] and not (next_url or "").startswith("/employer/team/join/"):
         return redirect(url_for("employer.setup", next=next_url) if next_url else url_for("employer.setup"))
     return redirect(next_url or url_for("employer_dashboard"))
 
@@ -132,31 +161,37 @@ def _confirm_link():
     return os.environ.get("SUPABASE_EMPLOYER_CONFIRM_REDIRECT_URL", "").strip() or ac.external_url("employer.login")
 
 
-def create_account(email, password):
-    """Create a Supabase Auth employer, who gets a confirmation email. Returns {} or the errors by field."""
+def create_account(email, password, again=None, owner_id=None):
+    """Create a Supabase Auth employer, who gets a confirmation email. Returns {} or the errors by field.
+    again: what was typed as "Confirm password", None when it was not asked for (the JSON API).
+    owner_id: the company that invited this person (team.py)."""
     errors = {}
     if err := v.validate_company_email(email):
         errors["email"] = err
     if err := v.validate_new_password(password):
         errors["password"] = err
+    v.check_same_password(errors, password, again)
     if errors:
         return errors
     try:
         # Do not create another employer record for an email already registered in the JOBFLEX employer table.
         if db.get_employer_by_email(email):
             return {"email": "An employer account with this email already exists. Log in instead."}
-        result = db.get_auth_client().auth.sign_up({
-            "email": email, "password": password,
-            "options": {"data": {"role": "employer"}, "email_redirect_to": _confirm_link()}})
-        user = getattr(result, "user", None)
-        if not user:
+        try:
+            result = db.get_auth_client().auth.sign_up({
+                "email": email, "password": password,
+                "options": {"data": {"role": "employer"}, "email_redirect_to": _confirm_link()}})
+            has_login = ac.login_exists(result)
+        except Exception as exc:
+            if not ac.login_exists(exc=exc):
+                raise
+            result, has_login = None, True
+        if not has_login and not getattr(result, "user", None):
             return {"form": "The account could not be created. Please try again later."}
-        if getattr(user, "identities", None) == []:
-            # Supabase may return an obfuscated user for an existing Auth email.
-            return {"email": "An account with this email may already exist. Try logging in."}
         # The matching application record lets login identify this account as an employer. Profile details come later.
-        db.create_employer(email, password_hash=None, onboarding_complete=False)
-        return {}
+        db.create_employer(email, password_hash=None, onboarding_complete=bool(owner_id), owner_id=owner_id)
+        # A job seeker has this login already: no email is sent and the new password was not saved. Say which one works.
+        return {"form": ac.SAME_LOGIN} if has_login else {}
     except Exception:
         current_app.logger.exception("Supabase employer registration failed")
         return {"form": "Registration could not be completed. You may already have an account: try logging in, "
@@ -168,12 +203,12 @@ REGISTERED = "Registration successful. Check your email to confirm your account,
 
 @bp.route("/register", methods=["GET", "POST"])
 def register():
-    if current_employer():
-        return _after_login(current_employer(), None)
+    if current_login():
+        return _after_login(current_login(), None)
     errors, email = {}, ""
     if request.method == "POST":
         email = v.normalise_email(request.form.get("email"))
-        errors = create_account(email, request.form.get("password", ""))
+        errors = create_account(email, request.form.get("password", ""), request.form.get("password_confirm", ""))
         if not errors:
             flash(REGISTERED, "success")
             return redirect(url_for("employer.login"))
@@ -198,7 +233,8 @@ def skip():
 
 # --------------------------------------------------------------- login --
 def sign_in(email, password):
-    """Check the password and start the session. Returns (employer or None, errors by field)."""
+    """Check the password and start the session. Returns (employer or None, errors by field). With two-step login on,
+    nobody is signed in yet: two_step.waiting("employer")."""
     errors = {}
     if err := v.validate_company_email(email):
         errors["email"] = err
@@ -206,24 +242,26 @@ def sign_in(email, password):
         errors["password"] = "Enter your password."
     if errors:
         return None, errors
-    key = ac.lock_key("employer", email)
-    if ac.is_locked(key):
+    if ac.is_locked("employer", email):
         return None, {"form": ac.LOCKED}
-    emp = db.get_employer_by_email(email)
     try:
         result = db.get_auth_client().auth.sign_in_with_password({"email": email, "password": password})
         if not getattr(result, "user", None):
             return None, {"form": "Incorrect email or password."}
+        emp = db.get_employer_by_email(email)
+        if not emp:                                 # an address that was changed and confirmed a moment ago
+            email_change.settle(email, getattr(result.user, "id", None))
+            emp = db.get_employer_by_email(email)
         if not emp:
             return None, {"form": "This is not an employer account. Register as an employer first."}
-        ac.clear_failures(key)
-        _start_session(emp["id"])
+        ac.clear_failures("employer", email)
+        begin_session(emp)
         return emp, {}
     except Exception as exc:
         if ac.service_down(exc):
             current_app.logger.error("Login is not available (%s)", type(exc).__name__)
             return None, {"form": ac.UNAVAILABLE}
-        ac.record_failure(key)
+        ac.record_failure("employer", email)
         if getattr(exc, "code", None) == "email_not_confirmed":       # only said after a correct password
             ac.resend_confirmation(email, _confirm_link())
             return None, {"form": ac.CONFIRM_FIRST}
@@ -233,7 +271,9 @@ def sign_in(email, password):
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     next_url = safe_next(request.values.get("next"))
-    existing_employer = current_employer()
+    existing_employer = current_login()
+    if existing_employer and existing_employer.get("new_email"):      # the link of the confirmation email leads here
+        return redirect(url_for("account.settings", role="employer"))
     if existing_employer:
         # Even an already signed-in employer must complete setup before dashboard access.
         return _after_login(existing_employer, next_url)
@@ -262,15 +302,22 @@ def skip_login():
 
 @bp.post("/logout")
 def logout():
-    session.clear()
+    session_end.end()
     flash("You've been signed out.", "info")
     return redirect(url_for("index"))
 
 
 # --------------------------------------------------------------- setup --
+MAX_ABOUT = 1500
+
+
 @bp.route("/setup", methods=["GET", "POST"])
 @employer_login_required
 def setup():
+    import job_store
+    if not is_owner():
+        flash("Only the person who opened the company account can change the company profile.", "info")
+        return redirect(url_for("employer_dashboard"))
     emp = current_employer()
     existing = db.get_company(emp["id"])
     editing = bool(emp["onboarding_complete"])
@@ -289,7 +336,19 @@ def setup():
             "contact_last": v.clean_text(form.get("contact_last"), 50),
             "phone_country": form.get("phone_country", "AU"),
             "phone": form.get("phone", ""),
+            "about": v.clean_block(form.get("about"), MAX_ABOUT),
         }
+        f["website"], problem = v.clean_website(form.get("website"))
+        if problem:
+            errors["website"] = problem
+        old_logo = (existing or {}).get("logo_path")
+        logo = b"" if form.get("remove_logo") else None                    # None: no change
+        if (upload := request.files.get("logo")) and upload.filename:
+            logo = upload.read(company_logo.MAX_BYTES + 1)
+            try:
+                company_logo.kind_of(logo)
+            except company_logo.LogoError as exc:
+                errors["logo"] = str(exc)
         if len(f["name"]) < 2:
             errors["company_name"] = "Enter your company name."
         elif not (existing and db.same_name(existing["name"], f["name"])) and db.company_name_taken(f["name"], emp["id"]):
@@ -314,15 +373,24 @@ def setup():
                 errors["phone"] = err
             f["phone"] = digits
 
+        if not errors and logo is not None:
+            try:
+                f["logo_path"] = company_logo.save(logo) if logo else None
+            except company_logo.LogoError as exc:
+                errors["logo"] = str(exc)
         if not errors:
             if existing and existing["name"] != f["name"]:      # before saving: if this fails, saving again repeats it
-                import job_store
                 import reviews
                 initials, color = db.company_look(f["name"])
                 job_store.rename_company(emp["id"], existing["name"], {"name": f["name"], "initials": initials, "color": color})
                 reviews.rename_company(existing["name"], f["name"])
-            db.save_company(emp["id"], {**f, "is_registered": int(f["is_registered"])})
+            complete = db.save_company(emp["id"], {**f, "is_registered": int(f["is_registered"])})
+            if logo is not None:                                # the picture that nothing points to any more
+                company_logo.remove(old_logo if complete else f["logo_path"])
+            job_store.refresh()                                 # the jobs show the logo and the description
             flash("Company profile saved." if editing else "You're all set. Welcome to JOBFLEX.", "success")
+            if not complete:
+                flash("The logo, description and website can't be saved yet. Please try again later.", "error")
             return redirect(next_url or url_for("employer_dashboard"))
         values = {**f, "phone": form.get("phone", ""), "abn": form.get("abn", "")}
     else:
@@ -336,9 +404,11 @@ def setup():
             "contact_last": existing["contact_last"] if existing else "",
             "phone_country": existing["phone_country"] if existing else "AU",
             "phone": existing["phone"] if existing else "",
+            "about": (existing or {}).get("about") or "",
+            "website": (existing or {}).get("website") or "",
         }
-    return render_template("employer/setup.html", errors=errors, values=values, editing=editing,
-                           next_url=next_url, countries=v.COUNTRIES)
+    return render_template("employer/setup.html", errors=errors, values=values, editing=editing, max_about=MAX_ABOUT,
+                           logo=(existing or {}).get("logo"), next_url=next_url, countries=v.COUNTRIES)
 
 
 # ------------------------------------------------------ password reset --
@@ -369,6 +439,8 @@ def reset_password():
             invalid = True
         elif err := v.validate_new_password(password):
             errors["password"] = err
+        elif v.check_same_password(errors, password, form.get("password_confirm", "")):
+            pass
         else:
             try:
                 ac.complete_password_reset(password, access_token, token_hash)
@@ -428,6 +500,8 @@ def google_callback():
     try:
         if not v.is_company_email(email):
             return fail(v.COMPANY_EMAIL_ERROR)
+        if not db.get_employer_by_email(email):         # an address that was changed and confirmed a moment ago
+            email_change.settle(email, user.get("id"))
         emp = db.get_employer_by_google_sub(google_sub) if google_sub else None
         emp = emp or db.get_employer_by_email(email)
         if emp:
@@ -436,8 +510,9 @@ def google_callback():
             employer_id = emp["id"]
         else:
             employer_id = db.create_employer(email, google_sub=google_sub, onboarding_complete=False)
-        _start_session(employer_id)
-        return _after_login(db.get_employer(employer_id), next_url)
+        emp = db.get_employer(employer_id)
+        begin_session(emp)
+        return _after_login(emp, next_url)
     except Exception:
         current_app.logger.exception("Could not map Supabase OAuth user to a JOBFLEX employer")
         return fail("Google authentication succeeded, but JOBFLEX could not load your employer profile. Contact support.")

@@ -15,6 +15,13 @@
     });
   });
 
+  // "Confirm password": say at once when the two are not the same (the server checks it too)
+  document.querySelectorAll('[data-same-as]').forEach((again) => {
+    const first = document.getElementById(again.dataset.sameAs);
+    const check = () => again.setCustomValidity(again.value && again.value !== first.value ? 'The two passwords are not the same.' : '');
+    [first, again].forEach((input) => input.addEventListener('input', check));
+  });
+
   // Flag next to country selects follows the selected country
   document.querySelectorAll('[data-flag-select]').forEach((select) => {
     select.addEventListener('change', () => {

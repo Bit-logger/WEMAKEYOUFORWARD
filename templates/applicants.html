@@ -9,12 +9,32 @@
     <span class="icon-badge icon-badge-indigo w-11 h-11"><i data-lucide="users" class="w-5 h-5"></i></span>
     <div>
       <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">Applicant management</h1>
-      <p class="text-sm text-cream/50 mt-1">{% if only_job %}Applicants for <strong class="text-cream">{{ only_job.title }}</strong>. <a class="nx-link" href="{{ url_for('applicants') }}">Show all jobs</a>{% else %}Applicants see each change you make here and get an email about it.{% endif %}</p>
+      <p class="text-sm text-cream/65 mt-1">{% if only_job %}Applicants for <strong class="text-cream">{{ only_job.title }}</strong>. <a class="nx-link" href="{{ url_for('applicants') }}">Show all jobs</a>{% else %}Applicants see each change you make here and get an email about it.{% endif %}</p>
     </div>
-    {% if candidates %}<a class="btn btn-outline btn-sm ml-auto shrink-0" href="{{ url_for('export_applicants', job=only_job.id if only_job else None) }}"><i data-lucide="download" class="w-4 h-4"></i>Excel list</a>{% endif %}
   </div>
 
-  <div class="flex gap-5 overflow-x-auto pb-4 scrollbar-thin -mx-5 px-5 md:mx-0 md:px-0" id="pipeline-board">
+  {% if not my_jobs %}
+  <div class="card p-10 text-center">
+    <i data-lucide="users" class="w-8 h-8 mx-auto mb-3 text-grey"></i>
+    <p class="font-display font-semibold text-navy">No applicants yet</p>
+    <p class="text-sm text-ink/60 mt-1 max-w-sm mx-auto">Everybody who applies for one of your live jobs appears here, sorted by stage.</p>
+    <a href="{{ url_for('employer_candidates') }}" class="btn btn-primary btn-sm mt-4">Find people to invite</a>
+  </div>
+  {% else %}
+  <form method="get" action="{{ url_for('applicants') }}" class="card p-4 mb-6 flex flex-wrap items-end gap-3" role="search">
+    <div class="flex-1 min-w-[200px]"><label for="find-applicant" class="text-xs font-medium text-navy block mb-1">Search applicants</label>
+      <input type="search" id="find-applicant" name="q" value="{{ words }}" maxlength="100" placeholder="Name, email, skill or place" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2"></div>
+    <div class="min-w-[180px]"><label for="find-job" class="text-xs font-medium text-navy block mb-1">Job</label>
+      <select id="find-job" name="job" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2"><option value="">All jobs</option>
+        {% for id, title in my_jobs %}<option value="{{ id }}"{{ ' selected' if only_job and only_job.id == id }}>{{ title }}</option>{% endfor %}
+        {% if only_job and only_job.id not in my_jobs|map('first')|list %}<option value="{{ only_job.id }}" selected>{{ only_job.title }}</option>{% endif %}</select></div>
+    <button type="submit" class="btn btn-accent btn-sm"><i data-lucide="search" class="w-4 h-4"></i>Search</button>
+    {% if words %}<a class="btn btn-ghost btn-sm" href="{{ url_for('applicants', job=only_job.id if only_job else None) }}">Clear</a>{% endif %}
+    <a class="btn btn-outline btn-sm" href="{{ url_for('export_applicants', q=words or None, job=only_job.id if only_job else None) }}"><i data-lucide="download" class="w-4 h-4"></i>Download Excel</a>
+    {% if words %}<p class="w-full text-xs text-ink/60" role="status">{{ found }} applicant{{ '' if found == 1 else 's' }} found for “{{ words }}”.</p>{% endif %}
+  </form>
+  {% endif %}
+  <div class="{{ 'flex' if candidates else 'hidden' }} gap-5 overflow-x-auto pb-4 scrollbar-thin -mx-5 px-5 md:mx-0 md:px-0" id="pipeline-board">
     {% for stage in stages %}
     <div class="flex-none w-[280px]" data-column="{{ stage }}">
       <div class="flex items-center justify-between mb-3 px-1">
@@ -28,18 +48,19 @@
             <span class="w-10 h-10 rounded-full bg-cream-dim text-navy flex items-center justify-center text-xs font-bold shrink-0">{{ c.avatar_initials }}</span>
             <div class="min-w-0">
               <p class="text-sm font-semibold text-navy truncate">{{ c.name }}</p>
-              <p class="text-xs text-ink/50 truncate">{{ c.title }}</p>
+              <p class="text-xs text-ink/50 truncate">{{ c.title or 'No headline provided' }}</p>
             </div>
           </div>
           <p class="text-xs text-ink/50 mb-2">Applied for <span class="font-medium text-navy">{{ c.job_title }}</span></p>
           <div class="flex flex-wrap gap-1 mb-3">
-            {% for s in c.skills[:3] %}<span class="chip text-[11px]">{{ s }}</span>{% endfor %}
+            {% for s in c.skills[:3] %}<span class="chip text-[11px]">{{ s }}</span>{% else %}<span class="text-xs text-ink/50">No skills provided</span>{% endfor %}
           </div>
           {% if stage == 'Interview' %}
           <p class="text-xs text-ink/70 mb-2">Interview: {% if c.interview_at %}<time class="font-medium text-navy" data-local datetime="{{ c.interview_at }}">{{ c.interview_at[:16]|replace('T', ' ') }} UTC</time>{% else %}<span class="font-medium text-navy">no time set</span>{% endif %}
             <button type="button" class="auth-link" data-move="Interview" data-id="{{ c.id }}">Change</button></p>
           {% endif %}
           {% if c.wanted %}<p class="mb-2"><span class="chip {{ 'chip-mint' if c.wanted[0] == c.wanted[1] else 'chip-amber' }}">{{ c.wanted[0] }} of {{ c.wanted[1] }} answers as hoped</span></p>{% endif %}
+          {% if c.note %}<p class="text-xs text-ink/70 mb-2 flex items-start gap-1"><i data-lucide="sticky-note" class="w-3.5 h-3.5 shrink-0"></i><span class="truncate">{{ c.note }}</span></p>{% endif %}
           <p class="text-xs text-ink/40 mb-3">Applied {{ c.applied_date }}</p>
           <div class="flex flex-wrap gap-1.5">
             {% if stage in next_step %}
@@ -55,15 +76,15 @@
           </label>
         </div>
         {% else %}
-        <p class="text-xs text-cream/50 text-center py-6">No candidates here yet.</p>
+        <p class="text-xs text-cream/65 text-center py-6">No candidates here yet.</p>
         {% endfor %}
       </div>
     </div>
     {% endfor %}
   </div>
   {% if show_more %}
-  <p class="text-center mt-4 text-sm text-cream/60">Each column shows the newest applicants first.
-    <a class="nx-link" href="{{ url_for('applicants', show=show_more, job=only_job.id if only_job else None) }}">Show more</a></p>
+  <p class="text-center mt-4 text-sm text-cream/65">Each column shows the newest applicants first.
+    <a class="nx-link" href="{{ url_for('applicants', show=show_more, q=words or None, job=only_job.id if only_job else None) }}">Show more</a></p>
   {% endif %}
 </div>
 

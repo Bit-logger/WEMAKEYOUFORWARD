@@ -29,9 +29,12 @@ def main():
     enc._fernet()                                     # fails early if no key is configured
     db = get_db(); grand = 0
     for table, spec in enc.SENSITIVE.items():
-        cols = spec["text"] + spec["json"]; pk = spec["pk"]; changed = 0; start = 0
+        cols = spec["text"] + spec["json"]; pk = spec["pk"].split(","); changed = 0; start = 0
         while True:
-            rows = db.table(table).select("*").order(pk).range(start, start + PAGE - 1).execute().data or []
+            query = db.table(table).select("*")
+            for col in pk:
+                query = query.order(col)
+            rows = query.range(start, start + PAGE - 1).execute().data or []
             if not rows:
                 break
             for row in rows:
@@ -49,7 +52,10 @@ def main():
                 if patch:
                     changed += 1
                     if not a.dry_run:
-                        db.table(table).update(patch).eq(pk, row[pk]).execute()
+                        query = db.table(table).update(patch)
+                        for col in pk:                      # every column of the key: a person can have several rows
+                            query = query.eq(col, row[col])
+                        query.execute()
             if len(rows) < PAGE:
                 break
             start += PAGE

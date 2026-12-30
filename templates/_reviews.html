@@ -2,7 +2,7 @@
 {% set field = 'w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo' %}
 <section id="reviews" class="mt-12 scroll-mt-24">
   <h2 class="font-display text-xl font-bold text-cream mb-1">Reviews</h2>
-  <p class="text-sm text-cream/60 mb-5">{% if rating %}<strong class="text-cream">★ {{ rating.average }} of 5</strong> from {{ rating.count }} review{{ '' if rating.count == 1 else 's' }}. {% endif %}Written by people who applied here through JOBFLEX. We check each review before it is shown.</p>
+  <p class="text-sm text-cream/65 mb-5">{% if rating %}<strong class="text-cream">★ {{ rating.average }} of 5</strong> from {{ rating.count }} review{{ '' if rating.count == 1 else 's' }}. {% endif %}Written by people who applied here through JOBFLEX. We check each review before it is shown.</p>
 
   <div class="grid md:grid-cols-2 gap-5">
     {% for r in reviews %}
@@ -10,13 +10,21 @@
       <p class="text-sm font-semibold text-navy" aria-label="{{ r.rating }} of 5 stars"><span aria-hidden="true">{{ '★' * r.rating }}{{ '☆' * (5 - r.rating) }}</span> {{ ratings[r.rating] }}</p>
       <h3 class="font-display font-semibold text-navy break-words">{{ r.title }}</h3>
       <p class="text-sm text-ink/70 whitespace-pre-line break-words flex-1">{{ r.body }}</p>
+      {% if r.reply %}<div class="pl-3 border-l-2 border-grey-line"><p class="text-xs font-semibold text-navy">Reply from {{ company.name }}</p><p class="text-sm text-ink/70 whitespace-pre-line break-words">{{ r.reply }}</p></div>{% endif %}
+      {% if owns_page %}
+      <details class="text-sm"><summary class="cursor-pointer text-navy">{{ 'Change your reply' if r.my_reply else 'Reply to this review' }}</summary>
+        {% if r.my_reply_status == 'Waiting' %}<p class="text-xs text-ink/60 mt-1">We are checking your reply. It is not shown yet.</p>{% elif r.my_reply_status == 'Hidden' %}<p class="text-xs text-ink/60 mt-1">Your reply is not shown. You can change it and send it again.</p>{% endif %}
+        <form data-review-reply="{{ r.id }}" class="mt-2"><textarea name="reply" rows="3" required minlength="{{ reply_limits[0] }}" maxlength="{{ reply_limits[1] }}" aria-label="Your reply" class="{{ field }}">{{ r.my_reply }}</textarea>
+          <button type="submit" class="btn btn-outline btn-sm mt-2">Send reply</button></form>
+      </details>
+      {% endif %}
       <div class="flex items-center justify-between gap-3 text-xs text-ink/60">
         <span>Applied here · {{ r.created_at|nice_date }}</span>
         {% if demo_role in ('seeker', 'employer') %}<button type="button" class="btn btn-ghost btn-sm" data-review-report="{{ r.id }}"><i data-lucide="flag" class="w-3.5 h-3.5"></i>Report</button>{% endif %}
       </div>
     </article>
     {% else %}
-    <p class="card p-5 text-sm text-ink/60 md:col-span-2">No reviews yet.</p>
+    <p class="card p-5 text-sm text-ink/60 md:col-span-2">No reviews yet. People who applied to this company here can write the first one.</p>
     {% endfor %}
   </div>
 
@@ -39,8 +47,8 @@
     </div>
   </form>
   {% elif seeker_user %}
-  <p class="text-sm text-cream/60 mt-5">You can write a review after you have applied to a job here.</p>
+  <p class="text-sm text-cream/65 mt-5">You can write a review after you have applied to a job here.</p>
   {% elif demo_role != 'employer' %}
-  <p class="text-sm text-cream/60 mt-5">Applied here? <a class="nx-link" href="{{ url_for('seeker.login', next=request.path) }}">Log in to write a review</a>.</p>
+  <p class="text-sm text-cream/65 mt-5">Applied here? <a class="nx-link" href="{{ url_for('seeker.login', next=request.path) }}">Log in to write a review</a>.</p>
   {% endif %}
 </section>

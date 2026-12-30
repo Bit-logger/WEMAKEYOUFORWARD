@@ -3,7 +3,7 @@
 {% block title %}Notifications — JOBFLEX{% endblock %}
 
 {% block content %}
-{% set icons = {'application': 'user-plus', 'stage': 'file-check-2', 'alert': 'bell-ring', 'job': 'shield-check', 'invite': 'mail-plus', 'ending': 'hourglass', 'ended': 'calendar-x', 'admin': 'megaphone'} %}
+{% set icons = {'application': 'user-plus', 'stage': 'file-check-2', 'alert': 'bell-ring', 'job': 'shield-check', 'invite': 'mail-plus', 'ending': 'hourglass', 'ended': 'calendar-x', 'admin': 'megaphone', 'review': 'star'} %}
 <div class="max-w-3xl mx-auto px-4 md:px-8 py-8 md:py-10">
   {{ page_head('bell', 'Notifications', 'What happened since you were last here.') }}
   {% if rows %}
@@ -30,9 +30,10 @@
     <a href="{{ url_for('seeker.alerts') }}" class="btn btn-primary btn-sm mt-4">Set up a job alert</a>
     {% else %}
     <p class="text-sm text-ink/60 mt-1 max-w-sm mx-auto">You will see here when someone applies for one of your jobs, and when a job is about to end or has ended.</p>
+    <a href="{{ url_for('post_job') }}" class="btn btn-primary btn-sm mt-4">Post a job</a>
     {% endif %}
   </div>
   {% endif %}
-  <p class="text-xs text-cream/50 mt-5"><a class="nx-link" href="{{ url_for('account.settings', role=role) }}">Choose if you also get emails</a></p>
+  <p class="text-xs text-cream/65 mt-5"><a class="nx-link" href="{{ url_for('account.settings', role=role) }}">Choose if you also get emails</a></p>
 </div>
 {% endblock %}

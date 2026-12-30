@@ -18,6 +18,7 @@
   <input type="hidden" name="access_token" id="access_token" value="{{ access_token }}">
   <input type="hidden" name="token_hash" id="token_hash" value="{{ token_hash }}">
   {{ password_field('password', 'New password', errors, placeholder='Create a new password', autocomplete='new-password') }}
+  {{ password_field('password_confirm', 'Confirm new password', errors, placeholder='Same password again', autocomplete='new-password', same_as='password') }}
   <button type="submit" class="btn btn-accent btn-block mt-6"><span class="btn-label">Update password</span><i data-lucide="arrow-right" class="w-4 h-4"></i></button>
 </form>
 </div>

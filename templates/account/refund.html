@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "seeker/_macros.html" import page_head with context %}
+{% block title %}Request a refund — JOBFLEX{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto px-4 md:px-8 py-8 md:py-10">
+  <a href="{{ url_for('billing.overview') }}" class="nx-link text-sm mb-5"><i data-lucide="arrow-left" class="w-4 h-4"></i>Billing</a>
+  {{ page_head('receipt', 'Request a refund', 'Invoice ' ~ invoice.number ~ ': ' ~ invoice.job) }}
+
+  <section class="card p-6 text-sm text-ink/70">
+    <p>You paid <strong class="text-navy">A${{ '%.2f'|format(invoice.payment_amount) }}</strong> on {{ invoice.date }}{% if invoice.payment_amount != invoice.amount %} for several jobs. If you want the money back for some of them only, write which ones{% endif %}.</p>
+    <p class="mt-2">Our <a class="auth-link" href="{{ url_for('refunds') }}" target="_blank" rel="noopener">Refund Policy</a> says when we refund a payment. After a full refund the job goes offline.</p>
+    <form method="post" class="mt-5">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="reason" class="text-sm font-medium text-navy block mb-1.5">Why do you want a refund?</label>
+      <textarea id="reason" name="reason" rows="5" required maxlength="{{ max_reason }}" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo" aria-describedby="reason-hint{{ ' reason-error' if error }}"{% if error %} aria-invalid="true"{% endif %}>{{ reason }}</textarea>
+      <p id="reason-hint" class="text-xs text-ink/60 mt-1">Never write your card details here.</p>
+      {% if error %}<p id="reason-error" class="text-sm text-rose mt-2" role="alert">{{ error }}</p>{% endif %}
+      <button type="submit" class="btn btn-primary btn-sm mt-4">Send request</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

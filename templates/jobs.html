@@ -10,9 +10,10 @@
 {# Uses the standard JOBFLEX shell (sidebar + top bar) from base.html for job seekers AND employers. #}
 {% block content %}{% include "seeker/_discover_jobs_content.html" %}{% endblock %}
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/geo-picker.js') }}" defer></script>
 <script id="jobflex-bootstrap-data" type="application/json">
 {
-  "jobs": {{ jobs_json | tojson }},
+  "first": {{ first | tojson }},
   "saved": {{ saved_ids | tojson }},
   "applied": {{ applied_ids | tojson }},
   "role": {{ demo_role | default('guest', true) | tojson }},
@@ -21,16 +22,14 @@
     "industries": {{ industries | tojson }},
     "jobTypes": {{ job_types | tojson }},
     "workModes": {{ work_modes | tojson }},
-    "experienceLevels": {{ experience_levels | tojson }},
-    "synonyms": {{ synonyms | tojson }},
-    "states": {{ states | tojson }}
+    "experienceLevels": {{ experience_levels | tojson }}
   }
 }
 </script>
 <script nonce="{{ csp_nonce() }}">
 (function() {
   const data = JSON.parse(document.getElementById('jobflex-bootstrap-data')?.textContent || '{}');
-  window.JOBFLEX_JOBS = window.NEXORA_JOBS = data.jobs || [];
+  window.JOBFLEX_FIRST = data.first;
   window.JOBFLEX_SAVED = window.NEXORA_SAVED = data.saved || [];
   window.JOBFLEX_APPLIED = window.NEXORA_APPLIED = data.applied || [];
   window.JOBFLEX_ROLE = window.NEXORA_ROLE = data.role || 'guest';

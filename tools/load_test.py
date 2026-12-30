@@ -6,7 +6,8 @@
 Each virtual user loops over a realistic visitor journey (home -> Find Jobs -> a job -> companies -> a company
 -> sign-in page -> CSS/JS) with a short think time, so `--users 500` means 500 people on the site at once.
 Prints throughput, latency percentiles per page and every non-2xx/3xx status. Only point it at a server you own
-(local or staging) - never at production without warning your host.
+(local or staging) - never at production without warning your host. Start that server with a high
+PAGE_RATE_LIMIT_PER_MINUTE (for example 1000000): all virtual users share one internet address.
 """
 import argparse
 import asyncio
@@ -63,10 +64,9 @@ async def main():
     clients = [httpx.AsyncClient(base_url=b, limits=limits, timeout=30, follow_redirects=False) for b in bases]
     try:
         (await clients[0].get("/")).raise_for_status()
-        # Only live (approved) jobs: a draft/pending job correctly answers 404.
-        job_ids = [i for i in range(1000, 1060) if (await clients[0].get(f"/jobs/{i}")).status_code == 200][:20]
+        job_ids = [j["id"] for j in (await clients[0].get("/api/jobs")).json()["jobs"]][:20]
         if not job_ids:
-            raise SystemExit("No live jobs found at /jobs/1000-1059; pass ids by editing JOURNEY.")
+            raise SystemExit("There are no live jobs on this site.")
         stats = {"lat": defaultdict(list), "status": Counter()}
         start = time.monotonic()
         stop_at = start + args.seconds

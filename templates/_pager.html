@@ -1,0 +1,10 @@
+{# {% from "_pager.html" import pager %}. keep: what stays in the address (filters); at: "#part" of the page to jump to. #}
+{% macro pager(page, pages, keep={}, newer='Newer', older='Older', at='') %}
+{% if pages > 1 %}
+<nav class="flex items-center justify-between gap-3 mt-5 text-sm text-cream/70" aria-label="Pages">
+  {% if page > 1 %}<a class="btn btn-outline btn-sm" href="?{{ dict(keep, page=page - 1)|urlencode }}{{ at }}">{{ newer }}</a>{% else %}<span></span>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a class="btn btn-outline btn-sm" href="?{{ dict(keep, page=page + 1)|urlencode }}{{ at }}">{{ older }}</a>{% else %}<span></span>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

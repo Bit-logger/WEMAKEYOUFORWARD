@@ -108,16 +108,19 @@ def decrypt_json(value, default=None):
 
 # Which columns hold personal data. Used by the stores and by tools/encrypt_existing_data.py
 SENSITIVE = {
-    "seekers": {"pk": "id", "text": ["full_name"], "json": []},
+    "seekers": {"pk": "id", "text": ["full_name", "totp_secret"], "json": []},
+    "employers": {"pk": "id", "text": ["totp_secret"], "json": []},
     "seeker_profiles": {"pk": "seeker_id", "text": ["phone", "linkedin", "portfolio"], "json": ["education", "experience"]},
     "seeker_basic": {"pk": "seeker_id", "text": ["phone"], "json": []},
-    "seeker_education": {"pk": "seeker_id", "text": ["qualification", "institution", "year"], "json": []},
-    "seeker_experience": {"pk": "seeker_id", "text": ["title", "company", "started", "ended", "description"], "json": []},
+    "seeker_education": {"pk": "seeker_id,position", "text": ["qualification", "institution", "year"], "json": []},
+    "seeker_experience": {"pk": "seeker_id,position", "text": ["title", "company", "started", "ended", "description"], "json": []},
     "seeker_preferences": {"pk": "seeker_id", "text": ["linkedin", "portfolio"], "json": []},
     "seeker_resumes": {"pk": "seeker_id", "text": ["summary", "content"], "json": []},
-    "applications": {"pk": "id", "text": ["cover_note", "interview_details", "feedback"], "json": ["answers"]},
-    "messages": {"pk": "id", "text": ["body"], "json": []},
+    "applications": {"pk": "id", "text": ["cover_note", "interview_details", "feedback", "employer_note"], "json": ["answers"]},
+    "messages": {"pk": "id", "text": ["body", "file_name"], "json": []},
     "seeker_cvs": {"pk": "seeker_id", "text": ["file_name"], "json": []},
+    "waiting_emails": {"pk": "id", "text": ["to_address", "subject", "body"], "json": []},
+    "payments": {"pk": "id", "text": ["refund_reason"], "json": []},
     "companies": {"pk": "employer_id", "text": ["abn", "contact_first", "contact_last", "phone"], "json": []},
 }
 

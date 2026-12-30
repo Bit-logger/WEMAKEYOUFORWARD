@@ -9,7 +9,7 @@
     <!-- Back Navigation -->
     <a
         href="{{ url_for('companies') }}"
-        class="inline-flex items-center gap-1.5 text-sm text-cream/60 hover:text-mint mb-6"
+        class="inline-flex items-center gap-1.5 text-sm text-cream/65 hover:text-mint mb-6"
     >
         <i data-lucide="arrow-left" class="w-4 h-4" aria-hidden="true"></i>
         <span>All companies</span>
@@ -21,18 +21,26 @@
             class="company-logo w-14 h-14 rounded-2xl flex items-center justify-center text-white text-base font-bold shrink-0"
             data-bg-color="{{ company.color }}"
             aria-hidden="true"
-        >{{ company.initials }}</span>
+        >{{ company|company_mark }}</span>
 
         <div class="min-w-0">
             <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight break-words">
                 {{ company.name }}
             </h1>
 
-            <p class="text-sm text-cream/50 mt-1">
+            <p class="text-sm text-cream/65 mt-1">
                 {{ company.industry }} · {{ company.location }}{% if rating %} · <a class="nx-link" href="#reviews">★ {{ rating.average }} ({{ rating.count }})</a>{% endif %}
             </p>
         </div>
     </div>
+
+    {% if company.about or company.website %}
+    <section class="card p-6 mb-10 max-w-4xl" aria-labelledby="about-company">
+        <h2 id="about-company" class="font-display font-semibold text-lg text-navy mb-2">About {{ company.name }}</h2>
+        {% if company.about %}<p class="text-sm text-ink/70 leading-relaxed whitespace-pre-line break-words">{{ company.about }}</p>{% endif %}
+        {% if company.website %}<p class="text-sm mt-3"><a class="nx-link break-words" href="{{ company.website }}" target="_blank" rel="noopener nofollow ugc">{{ company.website|replace('https://', '')|replace('http://', '')|trim('/') }}</a></p>{% endif %}
+    </section>
+    {% endif %}
 
     <!-- Posted Jobs Heading -->
     <h2 class="font-display text-xl font-bold text-cream mb-5">
@@ -57,7 +65,7 @@
                         class="job-company-logo w-10 h-10 rounded-xl flex items-center justify-center text-white text-xs font-bold shrink-0"
                         data-bg-color="{{ job.company_color }}"
                         aria-hidden="true"
-                    >{{ job.company_initials }}</span>
+                    >{{ job|company_mark }}</span>
 
                     <div class="min-w-0">
                         <p class="font-display font-semibold text-navy leading-tight break-words">

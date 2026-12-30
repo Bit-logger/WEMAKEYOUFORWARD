@@ -10,11 +10,11 @@
     {% for r in rows %}
     <li>
       <a href="{{ url_for('inbox.conversation', role=role, application_id=r.id) }}" class="card p-4 flex items-center gap-3">
-        <span class="nx-avatar shrink-0">{{ r.initials }}</span>
+        <span class="nx-avatar shrink-0">{{ r|company_mark }}</span>
         <span class="min-w-0 flex-1">
           <span class="block text-sm font-semibold text-navy truncate">{{ r.name }}{% if r.unread %} <span class="chip chip-mint">New</span>{% endif %}</span>
           <span class="block text-xs text-ink/50 truncate">{{ r.job }}</span>
-          <span class="block text-sm text-ink/60 truncate mt-0.5">{% if r.last.sender == role %}You: {% endif %}{{ r.last.body }}</span>
+          <span class="block text-sm text-ink/60 truncate mt-0.5">{% if r.last.sender == role %}You: {% endif %}{{ r.last.body or ('File: ' ~ (r.last.file_name or 'attachment')) }}</span>
         </span>
         <time data-local datetime="{{ r.last.created_at }}" class="text-xs text-ink/40 shrink-0">{{ r.last.created_at[:10] }}</time>
       </a>
