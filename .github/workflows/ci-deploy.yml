@@ -67,13 +67,13 @@ jobs:
         with:
           name: app
           path: ${{ runner.temp }}/app.zip
-          retention-days: 7
+          retention-days: 90             # also the version to go back to when a later one fails
 
   deploy:
     needs: test
     if: vars.AZURE_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     environment: production        # add "required reviewers" to it in GitHub if a person must approve each release
     concurrency:
       group: deploy-production
@@ -81,6 +81,7 @@ jobs:
     permissions:
       id-token: write              # only this job may ask for the Azure sign-in token
       contents: read
+      actions: read                # to fetch the last version that worked
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -92,6 +93,7 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3.0.8
+        id: new
         with:
           app-name: ${{ vars.AZURE_WEBAPP_NAME }}
           package: package/app.zip
@@ -104,3 +106,30 @@ jobs:
               "${SITE_URL%/}${path}" -o /dev/null
             echo "$path ok"
           done
+      # The new version does not work: put the last one that passed all of this back online. The run stays red, so GitHub
+      # sends an email. Changes to the database are not undone: the database files only ever add things.
+      - name: Fetch the last version that worked
+        id: old
+        if: failure() && steps.new.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci-deploy.yml --branch main --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ -z "$run" ]; then echo "::error::There is no earlier version to go back to"; exit 1; fi
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name app --dir previous
+          echo "::warning::The new version failed. Going back to the version of run $run"
+      - name: Roll back
+        if: failure() && steps.old.outcome == 'success'
+        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3.0.8
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          package: previous/app.zip
+      - name: The earlier version answers
+        if: failure() && steps.old.outcome == 'success'
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          curl --fail --silent --show-error --retry 20 --retry-delay 10 --retry-all-errors --max-time 20 \
+            "${SITE_URL%/}/readyz" -o /dev/null
+          echo "The earlier version is online again"
