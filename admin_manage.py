@@ -5,13 +5,19 @@ signed-in admin, CSRF token, the permission in API_RULES and - where the second 
 Every call is written to the audit log by app.audit_admin_api(); _note() adds ids and settings, never personal data.
 """
 import logging
+from datetime import datetime, timezone
 from functools import wraps
 
-from flask import Blueprint, flash, g, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, url_for
 from werkzeug.exceptions import HTTPException
 
 import admin_auth as aa
+import admin_auto as auto
+import admin_desk as desk
+import admin_insights as insights
+import admin_people as people
 import admin_records as rec
+import au_time
 import auth_common
 import data
 import inbox
@@ -23,7 +29,9 @@ import questions
 import reviews
 import security
 import services
+import settings_store
 import site_content
+import validators as v
 from db import schema_missing
 
 log = logging.getLogger(__name__)
@@ -32,6 +40,10 @@ RUN_SQL = "The database update is missing. Run the newest files of the supabase 
 
 # endpoint -> (permission, fresh passkey check needed)
 API_RULES = {
+    "adminmanage.api_automation": ("settings.manage", True),
+    "adminmanage.api_jobs_bulk": ("jobs.moderate", False),
+    "adminmanage.api_search": ("users.manage", False),
+    "adminmanage.api_export": ("dashboard.view", True),         # and the permission of the list, see people.FILES
     "adminmanage.api_refund_decline": ("payments.view", True),
     "adminmanage.api_job_create": ("jobs.edit", False),
     "adminmanage.api_job_update": ("jobs.edit", False),
@@ -93,7 +105,7 @@ def create_blueprint(admin_path):
         return render_template(f"admin_manage/{template}.html", **g.admin_ctx, **values)
 
     def _message(title, message, status):
-        return render_template("admin_auth/message.html", title=title, message=message), status
+        return render_template("admin_auth/message.html", title=title, message=message, **g.admin_ctx), status
 
     def api(rule):
         """A changing admin API. The access checks already ran in app.guard_admin_area()."""
@@ -121,6 +133,77 @@ def create_blueprint(admin_path):
         return deco
 
     # ------------------------------------------------------------- pages --
+    @page("/waiting.json", None)
+    def waiting_counts():
+        """The numbers in the side menu. The pages ask for them after they are shown, so no page waits for them."""
+        return jsonify(desk.badges(g.admin_ctx["can"]))
+
+    @page("/check-jobs", "jobs.moderate")
+    def check_jobs():
+        found = {k: desk.queue(k) for k in desk.QUEUES}
+        which = request.args.get("show", "")
+        if which not in found:
+            which = "new" if found["new"] and not found["waiting"] else "waiting"
+        everyone = job_store.all_jobs()
+        rows = found[which][:rec.PAGE_SIZE]
+        why = {} if which == "new" else auto.notes(rows)
+        rows = [{**j, "hints": [(True, why[i]) for i in [j["id"]] if i in why] + desk.hints(j, everyone)} for j in rows]
+        return show("check_jobs", rows=rows, total=len(found[which]), which=which, queues=desk.QUEUES,
+                    counts={k: len(x) for k, x in found.items()}, state=rec.job_state, age=desk.age,
+                    since=desk.waiting_since, reasons=desk.REASONS)
+
+    @page("/reports", "jobs.moderate")
+    def reports_page():
+        which = "resolved" if request.args.get("show") == "resolved" else ""
+        return show("reports", rows=desk.reports_page(which), which=which, state=rec.job_state, reasons=desk.REASONS, shown=[])
+
+    def _people(template, listing, search):
+        """A list with a search. The search is sent by POST: names and email addresses don't belong in web addresses."""
+        query, number = "", _page_number()
+        if request.method == "POST":
+            if auth_common.csrf_failed():
+                flash("Your session expired. Please try again.", "error")
+                return redirect(request.path)
+            query = v.clean_text(request.form.get("q"), 80)
+        rows, total = search(query) if query else listing(number)
+        return show(template, rows=rows, total=total, query=query, page=number, pages=1 if query else rec.pages(total))
+
+    @page("/employers", "users.manage", methods=["GET", "POST"])
+    def employers_page():
+        return _people("employers", people.employers, people.find_employers)
+
+    @page("/employers/<int:employer_id>", "users.manage")
+    def employer_page(employer_id):
+        found = people.employer(employer_id, payments=g.admin_ctx["can"]("payments.view"))
+        return show("employer", e=found, state=rec.job_state, reasons=desk.REASONS) if found else \
+            _message("Not found", "This employer account no longer exists.", 404)
+
+    @page("/seekers", "users.manage", methods=["GET", "POST"])
+    def seekers_page():
+        return _people("seekers", people.seekers, people.find_seekers)
+
+    @page("/seekers/<int:seeker_id>", "users.manage")
+    def seeker_page(seeker_id):
+        found = people.seeker(seeker_id)
+        return show("seeker", s=found) if found else _message("Not found", "This job seeker account no longer exists.", 404)
+
+    @page("/insights", "dashboard.view")
+    def insights_page():
+        days = insights.period(request.args.get("days", type=int))
+        return show("insights", m=insights.market(days), days=days, periods=insights.PERIODS, quiet_days=insights.QUIET_DAYS)
+
+    @page("/deletions", "audit.view")
+    def deletions_page():
+        return show("deletions", deletions=job_store.deletions(200))
+
+    @page("/settings", "settings.manage")
+    def settings_page():
+        return show("settings", location_scopes=settings_store.SCOPES, location_scope=settings_store.location_scope())
+
+    @page("/automation", "settings.manage")
+    def automation_page():
+        return show("automation", a=auto.page(), quiet=auto.QUIET, offline=auto.OFFLINE, max_stops=auto.MAX_STOPS)
+
     @page("/payments", "payments.view")
     def payments_page():
         which, number = request.args.get("show", ""), _page_number()
@@ -158,7 +241,7 @@ def create_blueprint(admin_path):
         which = which if which in rec.JOB_FILTERS else ""
         rows, total = rec.jobs_page(query, which, number)
         return show("jobs", rows=rows, total=total, page=number, pages=rec.pages(total), query=query, which=which,
-                    filters=rec.JOB_FILTERS, state=rec.job_state)
+                    filters=rec.JOB_FILTERS, state=rec.job_state, reasons=desk.REASONS)
 
     def _job_form(job):
         return show("job_form", job=job or {}, employers=rec.employer_choices(), statuses=rec.JOB_STATUSES,
@@ -212,6 +295,63 @@ def create_blueprint(admin_path):
                     changed=site_content.changed(group))
 
     # -------------------------------------------------------------- APIs --
+    @api("/jobs/bulk")
+    def api_jobs_bulk(form):
+        """One decision for one or several job ads: approve, reject, review, suspend, or check (read, nothing to change)."""
+        ids, action = form.get("ids"), v.text(form, "action")
+        if not isinstance(ids, list) or not ids or not all(type(i) is int and 0 < i < 2 ** 63 for i in ids):
+            raise rec.FormError("Choose at least one job.", "ids")
+        if len(ids) > desk.MAX_BULK:
+            raise rec.FormError(f"Choose at most {desk.MAX_BULK} jobs at once.", "ids")
+        if action != "check" and action not in desk.ACTIONS:
+            raise rec.FormError("Choose what to do with the jobs.", "action")
+        done, failed, reason = [], [], v.clean_text(form.get("reason"), 300)
+        _note(job_ids=done)                                 # filled below; also right when the database stops half way
+        for job_id in dict.fromkeys(ids):
+            job, problem = job_store.get_job(job_id), None
+            if not job:
+                problem = "It no longer exists."
+            elif action == "check":
+                desk.mark_checked(job)
+            else:
+                _status, problem = desk.moderate(job, action, reason)
+            if problem:
+                failed.append({"id": job_id, "error": problem})
+            else:
+                done.append(job_id)
+        return {"done": done, "failed": failed}
+
+    @api("/automation")
+    def api_automation(form):
+        """Switch one rule on or off; "all" pauses or starts everything."""
+        rule, on = v.text(form, "rule"), form.get("on")
+        if rule != "all" and rule not in auto.RULES or not isinstance(on, bool):
+            raise rec.FormError("Choose what to switch on or off.", "rule")
+        _note(rule=rule, on=on)
+        auto.switch(rule, on)
+        if on:
+            auto.run_soon()
+        name = "Automation" if rule == "all" else f"“{auto.RULES[rule][1]}”"
+        return {"message": f"{name} is {'on' if on else 'paused' if rule == 'all' else 'off'}."}
+
+    @api("/search")
+    def api_search(form):
+        query = v.clean_text(form.get("q"), 80)
+        if not query:
+            raise rec.FormError("Write what you are looking for.", "q")
+        found = people.quick_search(query, lambda p: aa.has_permission(p, aa.current_admin()))
+        _note(found=len(found))                             # not the words: they are often a name
+        return {"found": found}
+
+    @api("/export/<kind>")
+    def api_export(form, kind):
+        if kind not in people.FILES or not aa.has_permission(people.FILES[kind][0], aa.current_admin()):
+            abort(403)
+        text, rows = people.csv_file(kind)
+        _note(rows=rows)
+        return {"text": text, "name": f"JOBFLEX {kind} {au_time.day(datetime.now(timezone.utc))}.csv",
+                "message": f"{rows} row{'' if rows == 1 else 's'} downloaded."}
+
     @api("/payments/<int:payment_id>/refund-decline")
     def api_refund_decline(form, payment_id):
         _note(payment_id=payment_id)
@@ -271,14 +411,18 @@ def create_blueprint(admin_path):
     @api("/jobs")
     def api_job_create(form):
         job_id = rec.save_job(form)
+        desk.seen(job_store.get_job(job_id))                # an admin wrote it: automation leaves this text alone
         _note(job_id=job_id, job_status=form.get("status"))
         return {"message": "Job added.", "next": url_for("adminmanage.jobs_page"), "id": job_id}
 
     @api("/jobs/<int:job_id>")
     def api_job_update(form, job_id):
         before = job_store.get_job(job_id)
+        auto.admin_decided(job_id)
         saved = rec.save_job(form, job_id)
         _note(job_status=str(form.get("status"))[:20])
+        if saved:
+            desk.seen(job_store.get_job(job_id))
         if saved and before["status"] != form.get("status") and form.get("status") in inbox.JOB_NEWS:
             inbox.job_moderated(before, form["status"])
         return saved and {"message": "Job saved.", "next": url_for("adminmanage.jobs_page")}

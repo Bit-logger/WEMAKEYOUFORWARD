@@ -114,7 +114,7 @@
 
   // ----------------------------------------------------------------------------------- UI helpers --
   function msg(el, text, kind) {
-    if (!el) { if (text) alert(text); return; }
+    if (!el) { if (text) window.JFDialog.say(text); return; }
     el.textContent = text || '';
     el.className = 'text-xs rounded-xl p-3 ' + (kind === 'ok'
       ? 'bg-mint-soft text-emerald-800 border border-emerald-200'
@@ -291,7 +291,7 @@
     ev.preventDefault();
     const action = el.dataset.jfAction;
     const out = document.getElementById('jf-page-msg');
-    if (el.dataset.confirm && !confirm(el.dataset.confirm)) return;
+    if (el.dataset.confirm && !await window.JFDialog.confirm(el.dataset.confirm, el)) return;
     msg(out, ''); busy(el, true);
     try {
       let res;
@@ -299,7 +299,7 @@
         let opts = await sensitive('/api/security/passkeys/options');
         if (!opts.ok) throw new Error(opts.error);
         const credential = await createPasskey(opts.options);
-        const name = prompt('Name this passkey (e.g. "Work laptop")', '') || '';
+        const name = await window.JFDialog.open({ title: 'Name this passkey', ok: 'Save name', field: { label: 'For example: Work laptop', short: true, max: 60 } }) || '';
         res = await sensitive('/api/security/passkeys/verify', { credential, name });
       } else if (action === 'recovery-codes') {
         res = await sensitive('/api/security/recovery-codes');

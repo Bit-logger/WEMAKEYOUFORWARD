@@ -1,0 +1,48 @@
+{# Frame of every signed-in admin page: side menu, top bar and the search window. Expects: me, can(perm), admin_base #}
+{% macro link(path, icon, label, count='') %}
+{% set url = admin_base ~ ('/' ~ path if path else '') %}
+{% set here = request.path == url or (path and request.path.startswith(url ~ '/')) %}
+<a href="{{ url }}" class="ad-link"{% if here %} aria-current="page"{% endif %}><i data-lucide="{{ icon }}"></i><span>{{ label }}</span>{% if count %}<b class="ad-count" data-ad-count="{{ count }}" hidden></b>{% endif %}</a>
+{% endmacro %}
+<div id="mobile-nav-overlay" class="nx-overlay" data-ui-action="close-nav"></div>
+<aside id="mobile-nav-drawer" class="ad-side" aria-label="Admin menu">
+  <div class="ad-brand">
+    <a href="{{ admin_base }}" aria-label="JOBFLEX admin, overview"><img src="{{ url_for('static', filename='images/jobflex-logo-horizontal.webp') }}" width="488" height="144" alt="JOBFLEX"></a>
+    <button type="button" class="ad-icon-btn ad-only-small" data-ui-action="close-nav" aria-label="Close menu"><i data-lucide="x"></i></button>
+  </div>
+  <nav aria-label="Admin">
+    {{ link('', 'layout-dashboard', 'Overview') }}
+    {% for title, entries in [
+      ('To do', [('jobs.moderate', 'check-jobs', 'clipboard-check', 'Check jobs', 'check'), ('jobs.moderate', 'reports', 'flag', 'Reports', 'reports'),
+                 ('reviews.manage', 'reviews', 'star', 'Reviews', 'reviews')]),
+      ('Marketplace', [('jobs.edit', 'jobs', 'briefcase', 'Jobs', ''), ('applications.manage', 'applications', 'send', 'Applications', ''),
+                       ('users.manage', 'employers', 'building-2', 'Employers', ''), ('users.manage', 'seekers', 'users', 'Job seekers', ''),
+                       ('dashboard.view', 'insights', 'chart-column', 'Insights', '')]),
+      ('Money', [('payments.view', 'payments', 'credit-card', 'Payments', 'payments'), ('payments.view', 'plans', 'calendar-clock', 'Plans', ''),
+                 ('prices.manage', 'prices', 'tag', 'Prices', '')]),
+      ('Website', [('content.manage', 'content', 'file-pen-line', 'Website texts', ''), ('services.manage', 'services', 'calendar-check', 'Services', ''),
+                   ('settings.manage', 'automation', 'workflow', 'Automation', ''), ('settings.manage', 'settings', 'settings', 'Settings', '')]),
+      ('Access', [('admins.manage', 'admins', 'users-round', 'Administrators', ''), ('audit.view', 'audit', 'scroll-text', 'Audit log', ''),
+                  ('audit.view', 'deletions', 'trash-2', 'Deletions', '')])] %}
+    {% set shown = [] %}{% for entry in entries if can(entry[0]) %}{% set _ = shown.append(entry) %}{% endfor %}
+    {% if shown %}<p class="ad-group">{{ title }}</p>{% for _perm, path, icon, label, count in shown %}{{ link(path, icon, label, count) }}{% endfor %}{% endif %}
+    {% endfor %}
+  </nav>
+</aside>
+<header class="ad-top">
+  <button id="mobile-nav-btn" type="button" class="ad-icon-btn ad-only-small" aria-label="Open menu"><i data-lucide="menu"></i></button>
+  <button type="button" class="ad-find" data-ad-find><i data-lucide="search"></i><span>{{ 'Find a page, job or person' if can('users.manage') else 'Find a page' }}</span><kbd>Ctrl K</kbd></button>
+  <a class="ad-icon-btn" href="{{ url_for('index') }}" target="_blank" rel="noopener noreferrer" aria-label="Open the website" title="Open the website"><i data-lucide="globe"></i></a>
+  <button type="button" class="ad-me" popovertarget="ad-account"><span class="ad-me-mark" aria-hidden="true">{{ (me.name or 'A')[:1]|upper }}</span><span class="ad-me-text">{{ me.name }}<small>{{ me.role_label }}</small></span><i data-lucide="chevron-down"></i></button>
+  <div id="ad-account" class="ad-menu" popover>
+    <a href="{{ admin_base }}/security"><i data-lucide="fingerprint"></i>My security</a>
+    <form method="post" action="{{ admin_base }}/logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit"><i data-lucide="log-out"></i>Sign out</button>
+    </form>
+  </div>
+</header>
+<dialog id="ad-finder" class="ad-dialog ad-finder" aria-label="Find a page, job or person" data-records="{{ '1' if can('users.manage') }}">
+  <form method="dialog"><i data-lucide="search"></i><input type="search" autocomplete="off" spellcheck="false" maxlength="80" aria-label="What are you looking for?" placeholder="{{ 'Page, job title, company, name or email' if can('users.manage') else 'Name of the page' }}" aria-controls="ad-found"></form>
+  <div id="ad-found" class="ad-found" aria-live="polite"></div>
+</dialog>

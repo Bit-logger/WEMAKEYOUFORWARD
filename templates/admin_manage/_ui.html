@@ -2,7 +2,7 @@
 {% macro tabs(filters, which, counts=none, keep={}) %}
 <div class="flex flex-wrap gap-2 mb-5" role="group" aria-label="Filter">
   {% for key, label in filters.items() %}
-  <a href="?{{ dict(keep, show=key)|urlencode }}" class="chip {{ 'chip-active' if key == which else 'chip-grey' }}"{% if key == which %} aria-current="true"{% endif %}>{{ label }}{% if counts %} · {{ counts[key] }}{% endif %}</a>
+  <a href="?{{ dict(keep, show=key)|urlencode }}" class="chip {{ 'chip-active' if key == which else 'chip-grey' }}"{% if key == which %} aria-current="true"{% endif %}>{{ label }}{% if counts %} <span data-n>{{ counts[key] }}</span>{% endif %}</a>
   {% endfor %}
 </div>
 {% endmacro %}

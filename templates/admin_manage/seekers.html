@@ -1,0 +1,22 @@
+{% extends "admin_manage/_page.html" %}
+{% import "admin_manage/_ui.html" as ui %}
+{% import "admin_manage/_people.html" as people %}
+{% block page_title %}Job seekers{% endblock %}
+{% block intro %}{% if query %}{{ total }} found for “{{ query }}”{% if total > rows|length %}, the newest {{ rows|length }} are shown{% endif %}{% else %}{{ '{:,}'.format(total) }} account{{ '' if total == 1 else 's' }}, newest first{% endif %}{% endblock %}
+{% block top_action %}{{ people.export('seekers', can, 'users.manage', 'all job seekers') }}{% endblock %}
+{% block manage %}
+<form method="post" class="flex gap-3 mb-5" role="search">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="search" name="q" value="{{ query }}" maxlength="80" aria-label="Search job seekers" placeholder="Name, email address or number" class="{{ ui.box }}">
+  <button class="btn btn-outline" type="submit">Search</button>
+  {% if query %}<a class="btn btn-ghost" href="{{ admin_base }}/seekers">Show all</a>{% endif %}
+</form>
+<section class="ad-panel">
+  <div class="ad-scroll"><table class="nx-table w-full">
+    <thead><tr><th>Name</th><th>Applications</th><th>Last login</th><th>Registered</th></tr></thead>
+    <tbody>{{ people.seeker_rows(rows, admin_base) }}</tbody>
+  </table></div>
+  {% if not rows %}<p class="ad-none">{{ 'No job seeker matches. Try one word of the name.' if query else 'No job seeker has registered yet.' }}</p>{% endif %}
+</section>
+{{ ui.pager(page, pages, {}) }}
+{% endblock %}

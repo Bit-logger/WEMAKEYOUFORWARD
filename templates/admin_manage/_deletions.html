@@ -1,0 +1,9 @@
+{# Expects: deletions #}
+{% if deletions %}
+<div class="ad-scroll"><table class="nx-table w-full">
+  <thead><tr><th>Date</th><th>What</th><th>Details</th><th>Deleted by</th></tr></thead>
+  <tbody>{% for d in deletions %}
+    <tr><td class="whitespace-nowrap">{{ d.created_at|nice_date }}</td><td class="whitespace-nowrap">{{ d.entity|capitalize }} #{{ d.entity_id }}</td><td class="break-words">{{ d.detail or 'No details' }}</td>
+      <td class="whitespace-nowrap">{{ d.actor_role|capitalize }}{% if d.actor_id %} #{{ d.actor_id }}{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+{% else %}<p class="ad-none">Nothing has been deleted yet.</p>{% endif %}

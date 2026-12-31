@@ -1,7 +1,9 @@
 {% extends "admin_manage/_page.html" %}
 {% import "admin_manage/_ui.html" as ui %}
+{% import "admin_manage/_people.html" as people %}
 {% block page_title %}Payments{% endblock %}
 {% block intro %}“Paid” means Stripe itself confirmed the payment to our server.{% endblock %}
+{% block top_action %}{{ people.export('payments', can, 'payments.view', 'all payments') }}{% endblock %}
 {% macro refund_note(p) %}
 {% if p.request %}
 <div class="mt-2 text-sm">

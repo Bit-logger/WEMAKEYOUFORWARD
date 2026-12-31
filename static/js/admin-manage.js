@@ -49,12 +49,12 @@
   document.addEventListener('click', async (e) => {
     const button = e.target.closest('[data-admin-post]');
     if (button) {
-      if (button.dataset.confirm && !window.confirm(button.dataset.confirm)) return;
+      if (button.dataset.confirm && !await window.JFDialog.confirm(button.dataset.confirm, button)) return;
       button.disabled = true;
       const data = await send(button.dataset.adminPost, JSON.parse(button.dataset.body || '{}'));
       if (data.ok) { finish(data); return; }
       button.disabled = false;
-      window.alert(data.error);
+      window.JFDialog.say(data.error);
       return;
     }
     if (e.target.closest('[data-section-add]')) {
@@ -73,7 +73,7 @@
       const data = await send(select.dataset.adminChange, { [select.dataset.name]: select.value });
       select.disabled = false;
       if (data.ok) { before = select.value; if (window.showToast) window.showToast(data.message, { icon: 'check-circle-2' }); }
-      else { select.value = before; window.alert(data.error); }
+      else { select.value = before; window.JFDialog.say(data.error); }
     });
   });
 

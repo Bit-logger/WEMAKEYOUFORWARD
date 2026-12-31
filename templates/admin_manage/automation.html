@@ -1,0 +1,49 @@
+{% extends "admin_manage/_page.html" %}
+{% block page_title %}Automation{% endblock %}
+{% block intro %}Small decisions the website makes for you. Everything it does is listed below and in the audit log.{% endblock %}
+{% macro rules(group) %}
+{% for key, (_on, name, words) in group.items() %}
+<div class="ad-rule">
+  <div class="max-w-2xl"><h3 id="ad-rule-{{ key }}" class="ad-name">{{ name }}</h3><p class="ad-dim mt-1" id="ad-about-{{ key }}">{{ words }}{% if key in a.would %} {% set n = a.would[key] %}Of the ads that went online in the last 14 days and still are, {{ n if n else 'none' }} would match.{% endif %}</p></div>
+  <button type="button" class="ad-toggle" role="switch" aria-checked="{{ 'true' if key in a.on else 'false' }}" aria-labelledby="ad-rule-{{ key }}" aria-describedby="ad-about-{{ key }}" data-admin-post="/api/admin/automation" data-body="{{ {'rule': key, 'on': key not in a.on}|tojson|forceescape }}"></button>
+</div>
+{% endfor %}
+{% endmacro %}
+{% block manage %}
+<section class="ad-panel p-5 flex flex-wrap items-center justify-between gap-4" aria-labelledby="ad-auto-state">
+  <div class="max-w-2xl"><h2 id="ad-auto-state" class="font-display font-semibold">{% if a.paused %}Everything is paused{% elif not a.on %}Every rule is off{% elif a.failed %}The last run could not finish{% elif a.late %}{{ 'No run for ' ~ a.ran if a.ran else 'It has not run yet' }}{% else %}Automation is working{% endif %}</h2>
+    <p class="ad-dim mt-1">{% if a.paused %}Nothing happens by itself until you start it again.
+      {% elif a.failed %}This did not work: {{ a.failed|join(', ') }}. It tries again within 15 minutes.
+      {% elif a.late %}It should run every 15 minutes. If this does not change within an hour, restart the website.
+      {% else %}Last run: {{ a.ran }} ago. It runs every 15 minutes and after each payment.{% endif %}
+      {% if a.limit and not a.paused %} It has taken {{ max_stops }} ads offline within 24 hours and stops no more for now. Look at <a class="ad-more" href="{{ admin_base }}/check-jobs">Check jobs</a>.{% endif %}</p></div>
+  <button type="button" class="btn {{ 'btn-primary' if a.paused else 'btn-outline' }}" data-admin-post="/api/admin/automation" data-body="{{ {'rule': 'all', 'on': a.paused}|tojson|forceescape }}">{{ 'Start again' if a.paused else 'Pause everything' }}</button>
+</section>
+
+<div class="{{ 'is-paused' if a.paused }}">
+<section class="ad-panel mt-6" aria-labelledby="ad-quiet">
+  <div class="ad-panel-head"><h2 id="ad-quiet">Saves you work, nobody else notices</h2></div>
+  {{ rules(quiet) }}
+</section>
+<section class="ad-panel mt-6" aria-labelledby="ad-offline">
+  <div class="ad-panel-head"><h2 id="ad-offline">Takes job ads offline</h2><span class="ad-dim">At most {{ max_stops }} in 24 hours</span></div>
+  {{ rules(offline) }}
+  <p class="ad-dim px-5 py-4 border-t border-grey-line">These count for ads that are posted or changed after you switch them on. The employer gets a message with the reason, and the paid days stand still for up to 2 days. An ad you approved is not stopped again for the same text.</p>
+</section>
+</div>
+
+<section class="ad-panel mt-6 p-5" aria-labelledby="ad-yours">
+  <h2 id="ad-yours" class="font-display font-semibold">Always your decision</h2>
+  <p class="ad-dim mt-1 max-w-2xl">Refunds and disputes, company reviews, suspending an ad, and deleting anything. A mistake there costs money or can't be undone.</p>
+</section>
+
+<section class="ad-panel mt-6" aria-labelledby="ad-did">
+  <div class="ad-panel-head"><h2 id="ad-did">What it did lately</h2></div>
+  {% if a.events %}
+  <div class="ad-scroll"><table class="nx-table w-full"><thead><tr><th>When</th><th>What</th><th>Job ad</th></tr></thead><tbody>
+    {% for e in a.events %}<tr><td class="whitespace-nowrap">{{ e.at|nice_date }}</td><td>{{ e.what }}{% if e.why %}<br><span class="ad-dim">{{ e.why }}</span>{% endif %}</td>
+      <td>{% if e.job %}{% if can('jobs.edit') %}<a class="ad-name" href="{{ admin_base }}/jobs/{{ e.job.id }}">{{ e.job.title }}</a>{% else %}<span class="ad-name">{{ e.job.title }}</span>{% endif %}<br><span class="ad-dim">{{ e.job.company }}</span>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="ad-none">{{ 'The audit log could not be read. Reload the page to try again.' if a.unread else 'Nothing yet.' }}</p>{% endif %}
+</section>
+{% endblock %}

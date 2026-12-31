@@ -1,0 +1,29 @@
+{% extends "admin_manage/_page.html" %}
+{% block page_title %}{{ s.name or 'No name yet' }}{% endblock %}
+{% block intro %}Job seeker number {{ s.id }}, registered {{ s.created_at|nice_date }}{% endblock %}
+{% block top_action %}<div class="flex flex-wrap gap-2">
+  {% if s.has_cv %}<button type="button" class="btn btn-outline" data-delete-resume="{{ s.id }}" data-email="{{ s.email }}">Delete CV</button>{% endif %}
+  <button type="button" class="btn btn-outline !text-rose" data-delete-user="{{ s.id }}" data-user-type="seeker" data-email="{{ s.email }}" data-next="{{ admin_base }}/seekers">Delete</button></div>{% endblock %}
+{% block manage %}
+<div class="grid lg:grid-cols-[1fr_340px] gap-6 items-start">
+  <section class="ad-panel min-w-0" aria-labelledby="ad-applied">
+    <div class="ad-panel-head"><h2 id="ad-applied">Applications</h2>{% if can('applications.manage') and s.applications_total %}<a class="ad-more" href="{{ admin_base }}/applications?seeker={{ s.id }}">Change or delete applications</a>{% endif %}</div>
+    <div class="ad-scroll"><table class="nx-table w-full">
+      <thead><tr><th>Job</th><th>Stage</th><th>Applied on</th></tr></thead>
+      <tbody>{% for a in s.applications %}<tr><td><span class="ad-name">{{ a.job }}</span><br><span class="ad-dim">{{ a.company }}</span></td><td><span class="chip whitespace-nowrap">{{ a.stage }}</span></td><td class="whitespace-nowrap">{{ a.applied|nice_date }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if not s.applications %}<p class="ad-none">No applications yet.</p>
+    {% elif s.applications_total > s.applications|length %}<p class="ad-none">The newest {{ s.applications|length }} of {{ s.applications_total }}</p>{% endif %}
+  </section>
+  <section class="ad-panel" aria-labelledby="ad-about">
+    <div class="ad-panel-head"><h2 id="ad-about">Account</h2></div>
+    <dl class="ad-facts">
+      <dt>Email</dt><dd>{{ s.email }}</dd>
+      <dt>Last login</dt><dd>{{ s.last_login_at|nice_date or 'Never' }}</dd>
+      <dt>Profile</dt><dd>{{ s.completion }}% filled in{% if s.missing %}<br><span class="ad-dim">Missing: {{ s.missing|join(', ') }}</span>{% endif %}</dd>
+      <dt>CV</dt><dd>{{ 'Uploaded' if s.has_cv else 'None' }}</dd>
+      <dt>Employers can find them</dt><dd>{{ 'Yes' if s.visible else 'No' }}</dd>
+    </dl>
+  </section>
+</div>
+{% endblock %}
