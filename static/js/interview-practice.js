@@ -32,7 +32,7 @@
     <button type="button" class="day-tab shrink-0 px-4 py-3 rounded-2xl bg-[#0B1438]/80 border border-white/10 hover:border-cyan-400/50 text-left transition-all min-w-[140px]" data-day="${i}">
       <p class="text-[10px] font-bold uppercase tracking-wider text-cyan-400">Day ${esc(d.day)}</p>
       <p class="text-xs font-bold text-white truncate mt-0.5">${esc(d.focus_area)}</p>
-      <p class="text-[10px] text-cream/50 mt-1">${esc(d.questions_count)} questions</p>
+      <p class="text-[10px] text-cream/65 mt-1">${esc(d.questions_count)} questions</p>
     </button>`).join('');
   const tabs = document.querySelectorAll('[data-day]');
   tabs.forEach((tab, i) => tab.addEventListener('click', () => showDay(i)));
@@ -56,7 +56,7 @@
           <button type="button" class="w-full text-left p-2 rounded-lg bg-[#060D24] hover:bg-white/10 border border-white/10 text-cream/80 transition-colors flex items-center justify-between" data-option="${o}"><span>${esc(option)}</span><span></span></button>`).join('')}
         </div>
         <p class="hidden p-2 rounded-lg bg-emerald-500/10 border border-emerald-400/30 text-[11px] text-emerald-200" data-why></p>
-      </fieldset>`).join('') || '<p class="text-xs text-cream/60">No quiz for this day.</p>';
+      </fieldset>`).join('') || '<p class="text-xs text-cream/65">No quiz for this day.</p>';
     Object.entries(day.answers || {}).forEach(([q, chosen]) => markAnswer(Number(q), chosen));
     $('ai-answer-box').classList.add('hidden');
     $('ai-question-input').value = '';
@@ -110,7 +110,7 @@
       const percent = Math.round(t.right / t.all * 100);
       return `<div><div class="flex justify-between text-cream/70 mb-1"><span>${esc(name)}</span><span class="font-bold text-white">${t.right} of ${t.all} right</span></div>
         <div class="w-full h-2 rounded-full bg-white/10 overflow-hidden"><div class="h-full bg-cyan-400 rounded-full" style="width:${percent}%"></div></div></div>`;
-    }).join('') || '<p class="text-cream/60">Answer quiz questions to see your strong and weak topics here.</p>';
+    }).join('') || '<p class="text-cream/65">Answer quiz questions to see your strong and weak topics here.</p>';
     $('btn-retrain-plan').hidden = !list.some(([, t]) => t.right < t.all);
   }
 

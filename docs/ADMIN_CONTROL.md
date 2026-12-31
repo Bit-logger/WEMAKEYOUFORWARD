@@ -34,6 +34,7 @@ new secret into `STRIPE_WEBHOOK_SECRET`. Admin -> Services tells you when the we
 | Page | What you can do | Permission | Passkey asked |
 |---|---|---|---|
 | Payments | See who paid, how much, for what, and the status | `payments.view` | no |
+| Payments: close a refund request | No money is moved | `payments.view` | yes |
 | Plans | See end dates, "Due soon" (7 days or less), "Overdue" | `payments.view` | no |
 | Jobs | Add, edit, change status | `jobs.edit` | no |
 | Jobs: delete | Remove the job and its applications | `jobs.delete` | yes |
@@ -57,7 +58,10 @@ The main admin has every permission. Other admins need the new ones ticked on th
 - A price change counts for the next purchase. An open checkout keeps the price the customer saw.
 - There is always at least one price for posting a job.
 - **Paid, but the job is not online** means Stripe took the money but publishing failed. Stripe keeps trying for about 3 days.
-- A refund made in Stripe appears on the Payments page. It does not take the job ad offline.
+- Refunds are made in Stripe and appear on the Payments page. The employer gets an email. A full refund ends the paid time
+  of the job: it goes offline unless another payment still covers it. After a part refund the job stays online.
+- An employer can ask for a refund on their Billing page. You get an email, and the request is on the Payments page under
+  "Refund requests". It is finished by a refund in Stripe, or by **Close without refund**.
 - Website texts are plain text. HTML and code are shown as text and never run.
 
 - Company reviews (`supabase/migration_009_questions_reviews.sql` needed): only people who applied to the company can write

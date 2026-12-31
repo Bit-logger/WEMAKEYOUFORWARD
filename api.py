@@ -3,23 +3,27 @@
 GET /api/session gives the token that every POST/PUT needs in the X-CSRF-Token header. Signing in starts a new
 session, so the answer to a login contains a new token. Creating something answers 201; errors are JSON with "error".
 """
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, jsonify, request
 from markupsafe import escape
 
+import account
 import auth_common
 import data
 import employer_auth
 import inbox
 import job_alerts
 import job_store
+import paging
 import payments
 import seeker_auth
 import resume_builder
 import role_skills
 import seeker_portal
+import session_end
 import seeker_store as store
+import two_step
 import validators as v
-from employer_auth import current_company, current_employer, employer_required
+from employer_auth import current_company, current_employer, current_login, employer_required
 from seeker_auth import current_seeker, seeker_required
 
 bp = Blueprint("api", __name__, url_prefix="/api")
@@ -28,11 +32,10 @@ bp = Blueprint("api", __name__, url_prefix="/api")
 LIST_FIELDS = ("id", "title", "company", "company_initials", "company_color", "location", "type", "mode", "experience",
                "industry", "salary_min", "salary_max", "tags", "featured", "urgent", "posted_days_ago")
 DETAIL_FIELDS = LIST_FIELDS + ("closing_date", "about_role", "responsibilities", "requirements", "benefits")
-PER_PAGE = 50
 
 
 def list_view(job):
-    return {k: job[k] for k in LIST_FIELDS}
+    return {**{k: job[k] for k in LIST_FIELDS}, "company_logo": job.get("company_logo") or ""}
 
 
 GOOGLE_TYPES = {"Full-time": "FULL_TIME", "Part-time": "PART_TIME", "Contract": "CONTRACTOR", "Casual": "PART_TIME",
@@ -55,7 +58,9 @@ def job_posting(job):
            "identifier": {"@type": "PropertyValue", "name": "JOBFLEX", "value": str(job["id"])},
            "datePosted": job_store.went_live_at(job).isoformat(), "validThrough": job["ends_at"],
            "employmentType": GOOGLE_TYPES.get(job["type"]), "directApply": True,
-           "hiringOrganization": {"@type": "Organization", "name": job["company"]},
+           "hiringOrganization": {k: x for k, x in {
+               "@type": "Organization", "name": job["company"], "logo": job.get("company_logo"),
+               "sameAs": job.get("company_website")}.items() if x},
            "jobLocation": address and {"@type": "Place", "address": address}}
     if job["mode"] == "Remote" and len(place) > 1:
         out["jobLocationType"] = "TELECOMMUTE"
@@ -97,7 +102,7 @@ def get_session():
 @bp.post("/logout")
 def logout():
     _body()
-    session.clear()
+    session_end.end()
     return jsonify({"ok": True})
 
 
@@ -105,7 +110,8 @@ def logout():
 def seeker_register():
     body = _body()
     _id, signed_in, errors = seeker_auth.create_account(
-        v.clean_text(v.text(body, "full_name"), 80), v.normalise_email(v.text(body, "email")), v.text(body, "password"))
+        v.clean_text(v.text(body, "full_name"), 80), v.normalise_email(v.text(body, "email")), v.text(body, "password"),
+        v.text(body, "password_confirm") if "password_confirm" in body else None)
     if errors:
         return _failed(errors)
     return jsonify({"ok": True, "confirm_email": not signed_in, "csrf_token": auth_common.csrf_token()}), 201
@@ -114,7 +120,8 @@ def seeker_register():
 @bp.post("/employer/register")
 def employer_register():
     body = _body()
-    errors = employer_auth.create_account(v.normalise_email(v.text(body, "email")), v.text(body, "password"))
+    errors = employer_auth.create_account(v.normalise_email(v.text(body, "email")), v.text(body, "password"),
+                                          v.text(body, "password_confirm") if "password_confirm" in body else None)
     return _failed(errors) if errors else (jsonify({"ok": True, "confirm_email": True}), 201)
 
 
@@ -122,24 +129,50 @@ def employer_register():
 def login(role):
     body = _body()
     module = employer_auth if role == "employer" else seeker_auth
-    account, errors = module.sign_in(v.normalise_email(v.text(body, "email")), v.text(body, "password"))
-    if not account:
-        return _failed(errors, 401 if "form" in errors else 422)
+    row, errors = module.sign_in(v.normalise_email(v.text(body, "email")), v.text(body, "password"))
+    if not row:
+        return _failed(errors, 503 if errors.get("form") == auth_common.UNAVAILABLE else 401 if "form" in errors else 422)
+    if two_step.waiting(role):                      # next: POST the code to /api/<role>/login/code
+        return jsonify({"ok": False, "two_step": True, "error": "Enter the code from your authenticator app.",
+                        "csrf_token": auth_common.csrf_token()}), 401
+    return _signed_in(role)
+
+
+def _signed_in(role):
     return jsonify({"ok": True, "signed_in_as": role, "csrf_token": auth_common.csrf_token()})
 
 
+@bp.post("/<any(seeker,employer):role>/login/code")
+def login_code(role):
+    body = _body()
+    if not two_step.waiting(role):
+        return _failed({"form": "Log in with your password first."}, 401)
+    row, error = account.finish_login(role, v.text(body, "code"))
+    return _signed_in(role) if row else _failed({"code": error}, 401)
+
+
 # ---------------------------------------------------------------- jobs --
-@bp.get("/jobs")
-def jobs():
-    """Live jobs. q searches the job title, like the Discover Jobs page."""
+def search_jobs():
+    """One page of the live jobs for the words and filters in the address. When nothing is called q, a typing mistake is
+    corrected and "corrected_to" says what was searched for."""
     args = request.args
     search = job_alerts.clean({"keywords": args.get("q", ""), "location": args.get("location", ""), "filters": {
         "types": args.getlist("type"), "modes": args.getlist("mode"), "industries": args.getlist("industry"),
         "experience": args.get("experience", ""), "min_salary": args.get("salary", type=int) or 0}})
-    found = [j for j in data.live_jobs() if job_alerts.matches(search, j)]
-    page = max(1, args.get("page", 1, type=int))
-    return jsonify({"ok": True, "total": len(found), "page": page, "per_page": PER_PAGE,
-                    "jobs": [list_view(j) for j in found[(page - 1) * PER_PAGE:page * PER_PAGE]]})
+    live = data.live_jobs()
+    better = job_alerts.corrected(search["keywords"], live)
+    if better:
+        search["keywords"] = better
+    found = job_alerts.ordered([j for j in live if job_alerts.matches(search, j)], search["keywords"], args.get("sort"))
+    page, size = paging.number(), paging.PER_PAGE
+    return {"ok": True, "total": len(found), "page": page, "per_page": size, "corrected_to": better or None,
+            "jobs": [list_view(j) for j in found[(page - 1) * size:page * size]]}
+
+
+@bp.get("/jobs")
+def jobs():
+    """Live jobs, exactly as the Discover Jobs page finds them. sort: newest, salary, or empty for the best fit."""
+    return jsonify(search_jobs())
 
 
 @bp.get("/jobs/<int:job_id>")
@@ -148,7 +181,9 @@ def job(job_id):
     if not found or found["status"] != "Approved":
         return _missing("Job")
     asked = [{"text": q["text"], "kind": q["kind"]} for q in found["questions"]]    # not the answer the employer hopes for
-    return jsonify({"ok": True, "job": {**{k: found[k] for k in DETAIL_FIELDS}, "questions": asked}})
+    return jsonify({"ok": True, "job": {**{k: found[k] for k in DETAIL_FIELDS}, "questions": asked,
+                                         **{k: found.get(k) or "" for k in ("company_logo", "company_website")},
+                                         "about_company": found["about_company"] or found.get("company_about") or ""}})
 
 
 # ---------------------------------------------------------- job seekers --
@@ -215,9 +250,10 @@ def save_resume():
 @bp.get("/seeker/applications")
 @seeker_required
 def applications():
-    return jsonify({"ok": True, "applications": [
-        {"id": a["id"], "status": a["status"], "applied_at": a["applied_at"], "job": list_view(a["job"])}
-        for a in seeker_portal._applications_view(current_seeker()["id"])]})
+    every = seeker_portal._applications_view(current_seeker()["id"])
+    rows, page, pages = paging.page_of(every)
+    return jsonify({"ok": True, "total": len(every), "page": page, "pages": pages, "applications": [
+        {"id": a["id"], "status": a["status"], "applied_at": a["applied_at"], "job": list_view(a["job"])} for a in rows]})
 
 
 @bp.get("/seeker/saved")
@@ -239,8 +275,8 @@ def searches():
 @bp.get("/employer/company")
 @employer_required
 def company():
-    hidden = ("id", "employer_id", "initials", "color")
-    return jsonify({"ok": True, "email": current_employer()["email"],
+    hidden = ("id", "employer_id", "initials", "color", "logo_path")
+    return jsonify({"ok": True, "email": current_login()["email"],
                     "company": {k: x for k, x in current_company().items() if k not in hidden}})
 
 
@@ -272,7 +308,10 @@ def employer_job(job_id):
 @bp.get("/employer/applicants")
 @employer_required
 def applicants():
-    return jsonify({"ok": True, "applicants": job_store.candidates_for_employer(current_employer())})
+    """The newest applicants first, one page at a time."""
+    found, page, size = job_store.candidates_for_employer(current_employer()), paging.number(), paging.PER_PAGE
+    return jsonify({"ok": True, "total": len(found), "page": page, "per_page": size,
+                    "pages": max(1, -(-len(found) // size)), "applicants": found[(page - 1) * size:page * size]})
 
 
 # ------------------------------------------------------------- messages --
@@ -281,16 +320,35 @@ def _conversation(role, application_id):
     return me, inbox._conversation(role, me, application_id)
 
 
-def _thread(role, application_id):
-    found = inbox._messages([application_id])
+def _file(role, m):
+    return {"name": m.get("file_name") or "File", "size": m.get("file_size") or 0,
+            "url": f"/{role}/messages/{m['application_id']}/file/{m['id']}"} if m.get("file_path") else None
+
+
+def _thread(role, application_id, after=0, me=None):
+    """after: only the messages after this id (the open page asks for new ones); that also marks them as read."""
+    found = inbox.read_thread(role, me, application_id) if me else inbox._or_nothing(lambda: inbox._messages([application_id]), [])
     return {"ok": True, "limit": inbox.MESSAGE_LIMIT, "left": inbox.messages_left(role, found),
-            "messages": [{k: m[k] for k in ("id", "sender", "body", "created_at")} for m in found]}
+            "blocked": bool(inbox.blocked_by(application_id)),
+            "messages": [{**{k: m[k] for k in ("id", "sender", "body", "created_at")}, "file": _file(role, m)}
+                         for m in found if m["id"] > after]}
 
 
 def _read_messages(role, application_id):
-    if not _conversation(role, application_id)[1]:
+    me, found = _conversation(role, application_id)
+    if not found:
         return _missing("Application")
-    return jsonify(_thread(role, application_id))
+    after = request.args.get("after", type=int)
+    return jsonify(_thread(role, application_id) if after is None else _thread(role, application_id, after, me))
+
+
+@bp.get("/unread")
+def unread():
+    """The numbers of the bell and the messages, for the top bar of an open page."""
+    role, me = ("employer", current_employer()) if current_employer() else ("seeker", current_seeker())
+    if not me:
+        return jsonify({"ok": False, "error": "Please log in."}), 401
+    return jsonify({"ok": True, **inbox.unread_counts(role, me["id"])})
 
 
 def _send_message(role, application_id):

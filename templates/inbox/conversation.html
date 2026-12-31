@@ -5,34 +5,36 @@
 <div class="max-w-3xl mx-auto px-4 md:px-8 py-8 md:py-10">
   <a href="{{ url_for('inbox.messages', role=role) }}" class="nx-link text-sm"><i data-lucide="arrow-left" class="w-4 h-4"></i>All messages</a>
   <div class="flex items-center gap-3 mt-4 mb-5">
-    <span class="nx-avatar shrink-0">{{ person.initials }}</span>
+    <span class="nx-avatar shrink-0">{{ person|company_mark }}</span>
     <div class="min-w-0">
       <h1 class="font-display text-xl font-bold text-cream truncate">{{ person.name }}</h1>
-      <a href="{{ url_for('job_details', job_id=job.id) }}" class="text-sm text-cream/60 hover:text-mint">{{ job.title }}</a>
+      <a href="{{ url_for('job_details', job_id=job.id) }}" class="text-sm text-cream/65 hover:text-mint">{{ job.title }}</a>
     </div>
   </div>
 
   <div class="card p-5 md:p-6">
-    {% if thread %}
-    <ol class="space-y-4" aria-label="Messages, oldest first">
+    <p class="text-sm text-ink/60{{ ' hidden' if thread }}" id="no-messages">No messages yet. Write the first one below.</p>
+    <ol class="space-y-4" aria-label="Messages, oldest first" aria-live="polite" id="thread" data-url="/api/{{ role }}/messages/{{ application_id }}" data-role="{{ role }}" data-person="{{ person.name }}" data-last="{{ thread[-1].id if thread else 0 }}">
       {% for m in thread %}
       <li class="jf-message{% if m.sender == role %} is-mine{% endif %}">
-        <p class="whitespace-pre-wrap break-words text-sm">{{ m.body }}</p>
+        {% if m.body %}<p class="whitespace-pre-wrap break-words text-sm">{{ m.body }}</p>{% endif %}
+        {% if m.file_path %}<p class="text-sm mt-1"><a class="auth-link inline-flex items-center gap-1 break-all" href="{{ url_for('inbox.message_file', role=role, application_id=application_id, message_id=m.id) }}"><i data-lucide="paperclip" class="w-4 h-4 shrink-0"></i>{{ m.file_name or 'File' }}</a></p>{% endif %}
         <p class="text-xs text-ink/50 mt-1">{{ 'You' if m.sender == role else person.name }} · <time data-local datetime="{{ m.created_at }}">{{ m.created_at[:16]|replace('T', ' ') }} UTC</time></p>
       </li>
       {% endfor %}
     </ol>
-    {% else %}
-    <p class="text-sm text-ink/60">No messages yet. Write the first one below.</p>
-    {% endif %}
 
-    {% if not left %}
+    {% if blocked %}
+    <p class="mt-6 pt-5 border-t border-grey-line text-sm text-ink/60" id="reply" role="status">{{ 'You blocked this conversation. Nobody can write here until you unblock it.' if role in blocked else 'This conversation is closed.' }}</p>
+    {% elif not left %}
     <p class="mt-6 pt-5 border-t border-grey-line text-sm text-ink/60" id="reply" role="status">You have sent all {{ message_limit }} messages for this application. {% if role == 'employer' %}Continue by email: the address is on your <a class="auth-link" href="{{ url_for('applicants') }}">applicants board</a>, under View profile.{% else %}Continue by email or phone with the contact details you shared here.{% endif %}</p>
     {% else %}
-    <form method="post" class="mt-6 pt-5 border-t border-grey-line" id="reply">
+    <form method="post" enctype="multipart/form-data" class="mt-6 pt-5 border-t border-grey-line" id="reply">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label for="message-body" class="text-sm font-medium text-navy block mb-1.5">Your message</label>
-      <textarea id="message-body" name="body" rows="4" required maxlength="{{ max_message }}" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">{{ draft }}</textarea>
+      <textarea id="message-body" name="body" rows="4" maxlength="{{ max_message }}" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2.5 outline-none focus:border-indigo">{{ draft }}</textarea>
+      <div class="mt-3"><label for="message-file" class="text-xs font-medium text-navy block mb-1">Add a file (optional): a {{ file_types }}</label>
+        <input type="file" id="message-file" name="file" accept="{{ accept }}" class="text-xs"></div>
       <div class="flex items-center justify-between gap-3 mt-3 flex-wrap">
         <p class="text-xs text-ink/50"><strong class="text-navy">{{ left }} of {{ message_limit }} messages left.</strong> Share your email or phone number if you want to keep talking. Never send bank details, passwords or money for a job.</p>
         <button type="submit" class="btn btn-primary btn-sm"><i data-lucide="send" class="w-4 h-4"></i>Send</button>
@@ -40,12 +42,12 @@
     </form>
     {% endif %}
   </div>
+  <div class="flex flex-wrap gap-2 mt-4 justify-end">
+    <button type="button" class="btn btn-ghost btn-sm" data-conversation="report"><i data-lucide="flag" class="w-4 h-4"></i>Report</button>
+    {% if not blocked or role in blocked %}<button type="button" class="btn btn-ghost btn-sm" data-conversation="block" data-blocked="{{ 'false' if role in blocked else 'true' }}"><i data-lucide="ban" class="w-4 h-4"></i>{{ 'Unblock' if role in blocked else 'Block' }}</button>{% endif %}
+  </div>
 </div>
 {% endblock %}
 {% block scripts %}
-<script nonce="{{ csp_nonce() }}">
-// Open at the newest message, and do not send the same message twice on a double click.
-document.getElementById('reply').scrollIntoView({ block: 'end' });
-document.querySelector('form#reply')?.addEventListener('submit', (e) => { e.target.querySelector('[type="submit"]').disabled = true; });
-</script>
+<script src="{{ url_for('static', filename='js/conversation.js') }}"></script>
 {% endblock %}

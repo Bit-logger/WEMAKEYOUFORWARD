@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "seeker/_macros.html" import page_head with context %}
+{% from "_pager.html" import pager %}
 {% block title %}Job Matches — JOBFLEX{% endblock %}
 
 {% block content %}
@@ -11,7 +12,7 @@
     <ul class="space-y-3">
       {% for m in matches %}
       <li class="bg-white rounded-2xl border border-grey-line p-4 md:p-5 flex gap-4">
-        <span class="w-12 h-12 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" data-bg="{{ m.job.company_color }}">{{ m.job.company_initials }}</span>
+        <span class="w-12 h-12 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" data-bg="{{ m.job.company_color }}">{{ m.job|company_mark }}</span>
         <div class="min-w-0 flex-1">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
@@ -30,15 +31,9 @@
       </li>
       {% endfor %}
     </ul>
-    {% if pages > 1 %}
-    <nav class="flex items-center justify-between gap-3 mt-5 text-sm text-ink/60" aria-label="Pages">
-      {% if page > 1 %}<a class="btn btn-outline btn-sm" href="?page={{ page - 1 }}">Better matches</a>{% else %}<span></span>{% endif %}
-      <span>Page {{ page }} of {{ pages }}</span>
-      {% if page < pages %}<a class="btn btn-outline btn-sm" href="?page={{ page + 1 }}">More matches</a>{% else %}<span></span>{% endif %}
-    </nav>
-    {% endif %}
+    {{ pager(page, pages, {}, 'Better matches', 'More matches') }}
     {% else %}
-    <div class="bg-white/70 rounded-2xl p-10 text-center">
+    <div class="p-10 text-center">
       <i data-lucide="sparkles" class="w-8 h-8 mx-auto mb-3 text-indigo"></i>
       <p class="font-display font-semibold text-navy">No matches yet</p>
       <p class="text-sm text-ink/60 mt-1 max-w-sm mx-auto">Add your headline and at least 3 skills so the matching engine has something to work with.</p>

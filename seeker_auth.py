@@ -21,8 +21,11 @@ from flask import (Blueprint, current_app, flash, g, jsonify, redirect, render_t
 from werkzeug.security import generate_password_hash
 
 import auth_common as ac
+import session_end
 import db
+import email_change
 import seeker_store as store
+import two_step
 import validators as v
 from auth_common import safe_next
 
@@ -31,6 +34,7 @@ bp = Blueprint("seeker", __name__, url_prefix="/seeker")
 CFG = {
     "bp": "seeker",
     "page_label": "Job seeker",
+    "tagline": "Your next career awaits",
     "ask_name": True,
     "register_title": "Create your account",
     "register_sub": "Get matched with roles that fit your skills and experience.",
@@ -78,6 +82,20 @@ def _start_session(seeker_id):
     store.touch_login(seeker_id)
 
 
+def begin_session(row):
+    """The password (or Google) is right. With two-step login the code comes first: see account.login_code."""
+    if two_step.enabled(row):
+        two_step.hold("seeker", row["id"])
+    else:
+        _start_session(row["id"])
+
+
+def _after_login(row, next_url):
+    if two_step.waiting("seeker"):
+        return redirect(url_for("account.login_code", role="seeker", next=next_url))
+    return redirect(next_url or url_for("seeker_dashboard"))
+
+
 @bp.before_request
 def _check_csrf():
     if request.method == "POST" and ac.csrf_failed():
@@ -85,8 +103,9 @@ def _check_csrf():
 
 
 # ------------------------------------------------------------ register --
-def create_account(full_name, email, password):
-    """Returns (seeker id or None, signed in, errors by field). Without a session the email must be confirmed first."""
+def create_account(full_name, email, password, again=None):
+    """Returns (seeker id or None, signed in, errors by field). Without a session the email must be confirmed first.
+    again: what was typed as "Confirm password", None when it was not asked for (the JSON API)."""
     errors = {}
     if len(full_name) < 2:
         errors["full_name"] = "Enter your full name."
@@ -94,6 +113,7 @@ def create_account(full_name, email, password):
         errors["email"] = err
     if err := v.validate_new_password(password):
         errors["password"] = err
+    v.check_same_password(errors, password, again)
     if errors:
         return None, False, errors
     try:
@@ -101,7 +121,9 @@ def create_account(full_name, email, password):
             return None, False, {"email": "An account with this email already exists. Log in instead."}
         try:
             result = db.get_auth_client().auth.sign_up({
-                "email": email, "password": password, "options": {"data": {"full_name": full_name, "role": "seeker"}}})
+                "email": email, "password": password,
+                "options": {"data": {"full_name": full_name, "role": "seeker"},
+                            "email_redirect_to": ac.external_url("seeker.login")}})
             has_login = ac.login_exists(result)
         except Exception as exc:
             if not ac.login_exists(exc=exc):
@@ -130,7 +152,8 @@ def register():
     if request.method == "POST":
         full_name = v.clean_text(request.form.get("full_name"), 80)
         email = v.normalise_email(request.form.get("email"))
-        _id, signed_in, errors = create_account(full_name, email, request.form.get("password", ""))
+        _id, signed_in, errors = create_account(full_name, email, request.form.get("password", ""),
+                                                 request.form.get("password_confirm", ""))
         if signed_in:
             flash(f"Welcome to JOBFLEX, {full_name.split()[0]}! Complete your profile to unlock job matches.", "success")
             return redirect(url_for("seeker_dashboard"))
@@ -158,7 +181,8 @@ def skip():
 
 # --------------------------------------------------------------- login --
 def sign_in(email, password):
-    """Check the password and start the session. Returns (seeker or None, errors by field)."""
+    """Check the password and start the session. Returns (seeker or None, errors by field). With two-step login on,
+    nobody is signed in yet: two_step.waiting("seeker")."""
     errors = {}
     if err := v.validate_email(email):
         errors["email"] = err
@@ -166,24 +190,26 @@ def sign_in(email, password):
         errors["password"] = "Enter your password."
     if errors:
         return None, errors
-    key = ac.lock_key("seeker", email)
-    if ac.is_locked(key):
+    if ac.is_locked("seeker", email):
         return None, {"form": ac.LOCKED}
     try:
         result = db.get_auth_client().auth.sign_in_with_password({"email": email, "password": password})
         if not getattr(result, "user", None):
             return None, {"form": "Incorrect email or password."}
         row = store.get_seeker_by_email(email)
+        if not row:                                 # an address that was changed and confirmed a moment ago
+            email_change.settle(email, getattr(result.user, "id", None))
+            row = store.get_seeker_by_email(email)
         if not row:
             return None, {"form": "This is not a job seeker account. Register as a job seeker first."}
-        ac.clear_failures(key)
-        _start_session(row["id"])
+        ac.clear_failures("seeker", email)
+        begin_session(row)
         return row, {}
     except Exception as exc:
         if ac.service_down(exc):
             current_app.logger.error("Login is not available (%s)", type(exc).__name__)
             return None, {"form": ac.UNAVAILABLE}
-        ac.record_failure(key)
+        ac.record_failure("seeker", email)
         if getattr(exc, "code", None) == "email_not_confirmed":       # only said after a correct password
             ac.resend_confirmation(email, ac.external_url("seeker.login"))
             return None, {"form": ac.CONFIRM_FIRST}
@@ -192,15 +218,16 @@ def sign_in(email, password):
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
-    if current_seeker():
-        return redirect(url_for("seeker_dashboard"))
     next_url = safe_next(request.values.get("next"))
+    if current_seeker():                            # the link of a confirmation email leads here
+        return redirect(url_for("account.settings", role="seeker") if current_seeker().get("new_email")
+                        else url_for("seeker_dashboard"))
     errors, email = {}, ""
     if request.method == "POST":
         email = v.normalise_email(request.form.get("email"))
         row, errors = sign_in(email, request.form.get("password", ""))
         if row:
-            return redirect(next_url or url_for("seeker_dashboard"))
+            return _after_login(row, next_url)
     return render_template("auth/login.html", cfg=CFG, errors=errors, email=email, next_url=next_url,
                            google_enabled=ac.google_configured())
 
@@ -220,7 +247,7 @@ def skip_login():
 
 @bp.post("/logout")
 def logout():
-    session.clear()
+    session_end.end()
     flash("You've been signed out.", "info")
     return redirect(url_for("index"))
 
@@ -253,6 +280,8 @@ def reset_password():
             invalid = True
         elif err := v.validate_new_password(password):
             errors["password"] = err
+        elif v.check_same_password(errors, password, form.get("password_confirm", "")):
+            pass
         else:
             try:
                 ac.complete_password_reset(password, access_token, token_hash)
@@ -315,6 +344,8 @@ def google_callback():
     if not email:
         return fail("Google did not provide an email address.")
     try:
+        if not store.get_seeker_by_email(email):         # an address that was changed and confirmed a moment ago
+            email_change.settle(email, user.get("id"))
         row = store.get_seeker_by_google_sub(google_sub) if google_sub else None
         row = row or store.get_seeker_by_email(email)
         if row:
@@ -327,8 +358,9 @@ def google_callback():
             if v.is_throwaway_email(email):
                 return fail(v.THROWAWAY_ERROR)
             seeker_id = store.create_seeker(email, full_name, password_hash=None, google_sub=google_sub)
-        _start_session(seeker_id)
-        return redirect(next_url or url_for("seeker_dashboard"))
+        row = store.get_seeker(seeker_id)
+        begin_session(row)
+        return _after_login(row, next_url)
     except Exception:
         current_app.logger.exception("Could not map Supabase OAuth user to a JOBFLEX seeker")
         return fail("Google authentication succeeded, but JOBFLEX could not load your job-seeker profile. Contact support.")

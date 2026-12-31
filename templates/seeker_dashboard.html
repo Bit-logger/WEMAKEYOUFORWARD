@@ -51,17 +51,17 @@
       <form action="{{ url_for('jobs') }}" method="get" id="hero-search" class="mt-7 max-w-2xl rounded-2xl p-1.5 flex flex-col md:flex-row gap-1.5 md:items-center" style="background:rgba(6,11,28,0.72);border:1px solid rgba(148,163,255,0.2);backdrop-filter:blur(10px)">
         <label class="flex items-center gap-2.5 px-3.5 py-2.5 flex-1 min-w-0 rounded-xl hover:bg-white/5">
           <i data-lucide="briefcase" class="w-4 h-4 text-[#7FA5FF] shrink-0"></i>
-          <input type="text" name="q" placeholder="Job title, skill or company" class="w-full bg-transparent text-sm outline-none text-white placeholder:text-cream/40">
+          <input type="text" name="q" placeholder="Job title, skill or company" class="w-full bg-transparent text-sm outline-none text-white placeholder:text-cream/65">
         </label>
         <span class="hidden md:block w-px h-7 bg-white/10"></span>
         <label class="flex items-center gap-2.5 px-3.5 py-2.5 md:w-36 rounded-xl hover:bg-white/5">
           <i data-lucide="map-pin" class="w-4 h-4 text-mint shrink-0"></i>
-          <input type="text" name="location" placeholder="Location" class="w-full bg-transparent text-sm outline-none text-white placeholder:text-cream/40">
+          <input type="text" name="location" placeholder="Location" class="w-full bg-transparent text-sm outline-none text-white placeholder:text-cream/65">
         </label>
         <button type="submit" class="btn nx-btn-glow shrink-0 px-5 py-3 font-bold">Find my next role <i data-lucide="arrow-right" class="w-4 h-4"></i></button>
       </form>
 
-      <div class="mt-4 flex items-center gap-2 flex-wrap text-xs text-cream/55 max-w-2xl">
+      <div class="mt-4 flex items-center gap-2 flex-wrap text-xs text-cream/65 max-w-2xl">
         <span>Popular searches:</span>
         {% for tag, query in [('Python Developer', {'q': 'Python Developer'}), ('Software Engineer', {'q': 'Software Engineer'}), ('Data Analyst', {'q': 'Data Analyst'}), ('Remote', {'mode': 'Remote'}), ('Sydney', {'location': 'Sydney'}), ('Melbourne', {'location': 'Melbourne'})] %}
         <a href="{{ url_for('jobs', **query) }}" class="px-2.5 py-1 rounded-full bg-white/[0.07] border border-white/10 hover:border-mint/60 hover:text-mint text-cream/80 transition-colors">{{ tag }}</a>
@@ -100,7 +100,7 @@
         <h2 class="nx-h text-[15px] flex items-center gap-2"><span class="text-[#A78BFA]">✦</span> Career Constellation</h2>
         <a href="{{ url_for('seeker.profile') }}" class="nx-link text-xs">View Details <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
       </div>
-      <p class="text-xs text-cream/55 mt-1">Your skills mapped against in-demand roles</p>
+      <p class="text-xs text-cream/65 mt-1">Your skills mapped against in-demand roles</p>
 
       <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-3 items-center mt-3">
         <svg viewBox="22 2 256 236" class="w-full" fill="none" role="img" aria-label="Profile strength {{ percent }} percent">
@@ -151,7 +151,7 @@
       <a href="{{ url_for('seeker.profile') }}" class="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs {{ 'text-mint' if percent == 100 else 'text-amber' }}">
         <span class="flex items-center gap-1.5"><i data-lucide="{{ 'badge-check' if percent == 100 else 'zap' }}" class="w-3.5 h-3.5"></i>
           {{ 'Your profile is complete — great matches ahead.' if percent == 100 else 'Complete your profile to unlock better matches.' }}</span>
-        <i data-lucide="chevron-right" class="w-4 h-4 text-cream/40"></i>
+        <i data-lucide="chevron-right" class="w-4 h-4 text-cream/65"></i>
       </a>
     </section>
 
@@ -159,7 +159,7 @@
     <section class="nx-glass p-5 nx-reveal nx-d2 nx-lift flex flex-col">
       <div class="flex items-center justify-between">
         <h2 class="nx-h text-[15px] flex items-center gap-2"><span class="w-6 h-6 rounded-lg bg-rose/15 text-rose inline-flex items-center justify-center"><i data-lucide="target" class="w-3.5 h-3.5"></i></span> Next Best Move</h2>
-        <span class="text-[11px] text-cream/45">{{ sections|selectattr('done')|list|length }}/{{ sections|length }} done</span>
+        <span class="text-[11px] text-cream/65">{{ sections|selectattr('done')|list|length }}/{{ sections|length }} done</span>
       </div>
 
       <div class="mt-4 p-4 rounded-2xl border border-white/10" style="background:linear-gradient(135deg,rgba(47,107,255,0.16),rgba(108,92,245,0.10))">
@@ -190,7 +190,7 @@
             <span class="w-9 h-9 rounded-xl bg-mint/15 text-mint inline-flex items-center justify-center shrink-0"><i data-lucide="{{ next_todo.icon }}" class="w-4 h-4"></i></span>
             <div>
               <p class="font-display font-bold text-sm text-white leading-snug">{{ move_title }}</p>
-              <p class="text-xs text-cream/60 mt-1 leading-relaxed">{{ move_text }}</p>
+              <p class="text-xs text-cream/65 mt-1 leading-relaxed">{{ move_text }}</p>
             </div>
           </div>
           <a href="{{ url_for('seeker.profile', edit=next_todo.key) }}" class="btn btn-accent btn-sm w-full justify-center mt-4 font-bold">{{ move_cta }} <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
@@ -199,7 +199,7 @@
             <span class="w-9 h-9 rounded-xl bg-mint/15 text-mint inline-flex items-center justify-center shrink-0"><i data-lucide="send" class="w-4 h-4"></i></span>
             <div>
               <p class="font-display font-bold text-sm text-white leading-snug">Apply to your top match</p>
-              <p class="text-xs text-cream/60 mt-1">{{ matches[0].job.title }} at {{ matches[0].job.company }} — {{ matches[0].score }}% match.</p>
+              <p class="text-xs text-cream/65 mt-1">{{ matches[0].job.title }} at {{ matches[0].job.company }} — {{ matches[0].score }}% match.</p>
             </div>
           </div>
           <a href="{{ url_for('job_details', job_id=matches[0].job.id) }}" class="btn btn-accent btn-sm w-full justify-center mt-4 font-bold">View the role <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
@@ -208,7 +208,7 @@
             <span class="w-9 h-9 rounded-xl bg-mint/15 text-mint inline-flex items-center justify-center shrink-0"><i data-lucide="compass" class="w-4 h-4"></i></span>
             <div>
               <p class="font-display font-bold text-sm text-white leading-snug">Your profile is complete</p>
-              <p class="text-xs text-cream/60 mt-1">Explore the job board to find your next role.</p>
+              <p class="text-xs text-cream/65 mt-1">Explore the job board to find your next role.</p>
             </div>
           </div>
           <a href="{{ url_for('jobs') }}" class="btn btn-accent btn-sm w-full justify-center mt-4 font-bold">Discover Jobs <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
@@ -221,14 +221,14 @@
         <ul class="grid grid-cols-2 gap-x-3 gap-y-2 mt-4 text-xs">
           {% for s in sections %}
           <li>
-            <a href="{{ url_for('seeker.profile', edit=s.key) }}" class="flex items-center gap-2 {{ 'text-cream/85' if s.done else 'text-cream/50 hover:text-white' }}">
+            <a href="{{ url_for('seeker.profile', edit=s.key) }}" class="flex items-center gap-2 {{ 'text-cream/85' if s.done else 'text-cream/65 hover:text-white' }}">
               <span class="w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 {{ 'bg-mint text-[#04122A]' if s.done else 'border border-white/25' }}">{% if s.done %}<i data-lucide="check" class="w-2.5 h-2.5"></i>{% endif %}</span>
               <span class="truncate">{{ s.label|replace(' Details', '')|replace(' Information', ' Info') }}</span>
             </a>
           </li>
           {% endfor %}
           <li>
-            <a href="{{ url_for('seeker.resume') }}" class="flex items-center gap-2 {{ 'text-cream/85' if resume_status == 'Completed' else 'text-cream/50 hover:text-white' }}">
+            <a href="{{ url_for('seeker.resume') }}" class="flex items-center gap-2 {{ 'text-cream/85' if resume_status == 'Completed' else 'text-cream/65 hover:text-white' }}">
               <span class="w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 {{ 'bg-mint text-[#04122A]' if resume_status == 'Completed' else 'border border-white/25' }}">{% if resume_status == 'Completed' %}<i data-lucide="check" class="w-2.5 h-2.5"></i>{% endif %}</span>
               <span class="truncate">Resume</span>
             </a>
@@ -241,7 +241,7 @@
     <section class="nx-glass p-5 nx-reveal nx-d3 nx-lift flex flex-col">
       <div class="flex items-center justify-between">
         <h2 class="nx-h text-[15px] flex items-center gap-2"><i data-lucide="activity" class="w-4 h-4 text-mint"></i> Your Activity</h2>
-        <span class="text-[11px] text-cream/45 bg-white/5 border border-white/10 px-2 py-0.5 rounded-md">All time</span>
+        <span class="text-[11px] text-cream/65 bg-white/5 border border-white/10 px-2 py-0.5 rounded-md">All time</span>
       </div>
 
       <div class="grid grid-cols-2 gap-2.5 mt-4">
@@ -253,7 +253,7 @@
         <a href="{{ link }}" class="nx-stat {{ cls }} hover:-translate-y-0.5 transition-transform">
           <i data-lucide="{{ icon }}" class="w-4 h-4"></i>
           <p class="font-display font-extrabold text-2xl text-white mt-1.5 leading-none" data-counter="{{ val }}" {% if label == 'Saved Roles' %}data-saved-count{% endif %}>{{ val }}</p>
-          <p class="text-[11px] text-cream/60 mt-1">{{ label }}</p>
+          <p class="text-[11px] text-cream/65 mt-1">{{ label }}</p>
         </a>
         {% endfor %}
       </div>
@@ -266,17 +266,17 @@
         {% if interviews %}
           {% set iv = interviews[0] %}
           <a href="{{ url_for('inbox.conversation', role='seeker', application_id=iv.id) }}" class="p-3 rounded-xl border border-white/10 bg-white/[0.04] hover:border-amber/40 flex items-center gap-3">
-            <span class="w-10 h-10 rounded-xl text-white font-extrabold text-xs inline-flex items-center justify-center shrink-0 ring-1 ring-white/15" {{ css_style('background:' ~ iv.job.company_color) }}>{{ iv.job.company_initials }}</span>
+            <span class="w-10 h-10 rounded-xl text-white font-extrabold text-xs inline-flex items-center justify-center shrink-0 ring-1 ring-white/15" data-bg="{{ iv.job.company_color }}">{{ iv.job|company_mark }}</span>
             <span class="min-w-0 flex-1">
               <span class="block font-semibold text-sm text-white truncate">{{ iv.job.title }}</span>
-              <span class="block text-[11px] text-cream/55 truncate">{{ iv.job.company }} · {% if iv.interview_at %}<time data-local datetime="{{ iv.interview_at }}">{{ iv.interview_at[:16]|replace('T', ' ') }} UTC</time>{% else %}time to be confirmed{% endif %}</span>
+              <span class="block text-[11px] text-cream/65 truncate">{{ iv.job.company }} · {% if iv.interview_at %}<time data-local datetime="{{ iv.interview_at }}">{{ iv.interview_at[:16]|replace('T', ' ') }} UTC</time>{% else %}time to be confirmed{% endif %}</span>
             </span>
             <span class="status-chip status-Interview text-[10px] shrink-0">Interview</span>
           </a>
         {% else %}
           <div class="nx-empty flex-1 flex flex-col items-center justify-center">
             <i data-lucide="mic" class="w-6 h-6 text-mint/60"></i>
-            <p class="text-xs text-cream/55 mt-2">No interviews scheduled yet. Prepare ahead with your AI coach!</p>
+            <p class="text-xs text-cream/65 mt-2">No interviews scheduled yet. Prepare ahead with your AI coach!</p>
             <a href="{{ url_for('seeker.interview_practice') }}" class="btn btn-primary btn-sm mt-3 text-xs inline-flex items-center gap-1.5"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i>Start Interview Practice</a>
           </div>
         {% endif %}
@@ -291,10 +291,10 @@
     <ul class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mt-4">
       {% for j in insights.invited %}
       <li class="min-w-0 flex items-center gap-3 p-3 rounded-xl border border-white/10 bg-white/[0.03]">
-        <span class="w-9 h-9 rounded-lg text-white font-bold text-[11px] inline-flex items-center justify-center shrink-0 ring-1 ring-white/15" {{ css_style('background:' ~ j.company_color) }}>{{ j.company_initials }}</span>
+        <span class="w-9 h-9 rounded-lg text-white font-bold text-[11px] inline-flex items-center justify-center shrink-0 ring-1 ring-white/15" data-bg="{{ j.company_color }}">{{ j|company_mark }}</span>
         <div class="min-w-0 flex-1">
           <p class="text-sm font-semibold text-white truncate">{{ j.title }}</p>
-          <p class="text-[11px] text-cream/55 truncate">{{ j.company }}</p>
+          <p class="text-[11px] text-cream/65 truncate">{{ j.company }}</p>
         </div>
         <a href="{{ url_for('job_details', job_id=j.id) }}" class="btn btn-primary btn-sm shrink-0" aria-label="View the job {{ j.title }}">View</a>
       </li>
@@ -308,7 +308,7 @@
     <div class="flex items-end justify-between gap-4 flex-wrap mb-5">
       <div>
         <h2 class="nx-h text-lg flex items-center gap-2"><span class="text-mint">✦</span> Made for you</h2>
-        <p class="text-xs text-cream/55 mt-0.5">Jobs based on your profile, skills and preferences</p>
+        <p class="text-xs text-cream/65 mt-0.5">Jobs based on your profile, skills and preferences</p>
       </div>
       <a href="{{ url_for('seeker.matches') if has_profile_data else url_for('jobs') }}" class="nx-link">{{ 'View All Matches' if has_profile_data else 'Browse all jobs' }} <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
     </div>
@@ -321,15 +321,15 @@
       <article class="min-w-0 rounded-2xl p-4 border border-white/10 bg-white/[0.035] nx-lift flex flex-col">
         <div class="flex items-start justify-between gap-2">
           <div class="flex items-center gap-2.5 min-w-0">
-            <span class="w-10 h-10 rounded-xl text-white font-bold text-xs inline-flex items-center justify-center shrink-0 shadow-lg ring-1 ring-white/15" {{ css_style('background:' ~ j.company_color) }}>{{ j.company_initials }}</span>
+            <span class="w-10 h-10 rounded-xl text-white font-bold text-xs inline-flex items-center justify-center shrink-0 shadow-lg ring-1 ring-white/15" data-bg="{{ j.company_color }}">{{ j|company_mark }}</span>
             <div class="min-w-0">
               <a href="{{ url_for('job_details', job_id=j.id) }}" class="block font-display font-bold text-sm text-white truncate hover:text-mint">{{ j.title }}</a>
-              <p class="text-[11px] text-cream/55 truncate">{{ j.company }} · {{ j.location }}</p>
+              <p class="text-[11px] text-cream/65 truncate">{{ j.company }} · {{ j.location }}</p>
             </div>
           </div>
         </div>
-        <p class="font-display font-bold text-sm text-mint mt-3">{{ salary_label(j) }} <span class="text-[11px] font-medium text-cream/45">· {{ j.mode }}</span></p>
-        <p class="text-[11px] text-cream/55 mt-1"><b class="text-mint">{{ m.score }}% match</b>{% if j.tags %} · {{ m.matched|length }} of {{ j.tags|length }} skills{% endif %}{% if is_early(j) %}<br><b class="text-amber">Be an early applicant</b>{% endif %}</p>
+        <p class="font-display font-bold text-sm text-mint mt-3">{{ salary_label(j) }} <span class="text-[11px] font-medium text-cream/65">· {{ j.mode }}</span></p>
+        <p class="text-[11px] text-cream/65 mt-1"><b class="text-mint">{{ m.score }}% match</b>{% if j.tags %} · {{ m.matched|length }} of {{ j.tags|length }} skills{% endif %}{% if is_early(j) %}<br><b class="text-amber">Be an early applicant</b>{% endif %}</p>
         <div class="flex flex-wrap gap-1.5 mt-2.5 mb-4">
           {% for t in j.tags[:3] %}<span class="px-2 py-0.5 rounded-md text-[10.5px] {{ 'bg-mint/15 text-mint' if t in m.matched else 'bg-white/5 text-cream/75' }}">{{ t }}</span>{% endfor %}
         </div>
@@ -347,7 +347,7 @@
     <div class="nx-empty py-10">
       <i data-lucide="search-x" class="w-8 h-8 text-cream/30 mx-auto"></i>
       <p class="text-sm text-white font-semibold mt-3">No strong matches yet</p>
-      <p class="text-xs text-cream/55 mt-1 max-w-md mx-auto">Add more skills and your job preferences — we'll recommend roles as soon as they line up.</p>
+      <p class="text-xs text-cream/65 mt-1 max-w-md mx-auto">Add more skills and your job preferences — we'll recommend roles as soon as they line up.</p>
       <div class="flex justify-center gap-2 mt-4">
         <a href="{{ url_for('seeker.profile', edit='skills') }}" class="btn btn-primary btn-sm">Add skills</a>
         <a href="{{ url_for('jobs') }}" class="btn btn-outline btn-sm">Browse jobs</a>
@@ -357,7 +357,7 @@
     <div class="nx-empty py-10">
       <div class="w-14 h-14 rounded-2xl mx-auto inline-flex items-center justify-center bg-gradient-to-br from-[#2F6BFF] to-[#6C5CF5] shadow-lg icon-float"><i data-lucide="sparkles" class="w-6 h-6 text-white"></i></div>
       <p class="font-display text-base text-white font-bold mt-4">Your personalised matches will appear here</p>
-      <p class="text-xs text-cream/55 mt-1.5 max-w-md mx-auto">Tell us your headline and at least 3 skills. Our matching engine then ranks every live job for you.</p>
+      <p class="text-xs text-cream/65 mt-1.5 max-w-md mx-auto">Tell us your headline and at least 3 skills. Our matching engine then ranks every live job for you.</p>
       <div class="flex justify-center gap-2 mt-5">
         <a href="{{ url_for('seeker.profile') }}" class="btn btn-primary btn-sm">Build my profile <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
         <a href="{{ url_for('jobs') }}" class="btn btn-outline btn-sm">Search jobs</a>
@@ -380,17 +380,17 @@
       <ul class="space-y-2.5">
         {% for j in saved[:5] %}
         <li data-saved-row="{{ j.id }}" class="flex items-center gap-3 p-3 rounded-xl border border-white/10 bg-white/[0.03] hover:border-white/20">
-          <span class="w-9 h-9 rounded-lg text-white font-bold text-[11px] inline-flex items-center justify-center shrink-0 ring-1 ring-white/15" {{ css_style('background:' ~ j.company_color) }}>{{ j.company_initials }}</span>
+          <span class="w-9 h-9 rounded-lg text-white font-bold text-[11px] inline-flex items-center justify-center shrink-0 ring-1 ring-white/15" data-bg="{{ j.company_color }}">{{ j|company_mark }}</span>
           <div class="min-w-0 flex-1">
             <a href="{{ url_for('job_details', job_id=j.id) }}" class="block text-sm font-semibold text-white truncate hover:text-mint">{{ j.title }}</a>
-            <p class="text-[11px] text-cream/55 truncate">{{ j.company }} · {{ salary_label(j) }}</p>
+            <p class="text-[11px] text-cream/65 truncate">{{ j.company }} · {{ salary_label(j) }}</p>
           </div>
           <button type="button" data-save-btn="{{ j.id }}" class="nx-icon-btn is-saved !text-mint" aria-label="Remove from saved"><i data-lucide="bookmark" class="w-4 h-4" fill="currentColor"></i></button>
         </li>
         {% endfor %}
       </ul>
       {% else %}
-      <div class="nx-empty"><i data-lucide="bookmark-plus" class="w-6 h-6 text-cream/30 mx-auto"></i><p class="text-xs text-cream/55 mt-2">Nothing saved yet. Tap <b class="text-cream/80">Save</b> on any job to keep it here.</p></div>
+      <div class="nx-empty"><i data-lucide="bookmark-plus" class="w-6 h-6 text-cream/30 mx-auto"></i><p class="text-xs text-cream/65 mt-2">Nothing saved yet. Tap <b class="text-cream/80">Save</b> on any job to keep it here.</p><a href="{{ url_for('jobs') }}" class="btn btn-primary btn-sm mt-4 inline-flex">Find jobs</a></div>
       {% endif %}
     </section>
 
@@ -403,17 +403,17 @@
       <ul class="space-y-2.5">
         {% for a in applications[:5] %}
         <li class="flex items-center gap-3 p-3 rounded-xl border border-white/10 bg-white/[0.03]">
-          <span class="w-9 h-9 rounded-lg text-white font-bold text-[11px] inline-flex items-center justify-center shrink-0 ring-1 ring-white/15" {{ css_style('background:' ~ a.job.company_color) }}>{{ a.job.company_initials }}</span>
+          <span class="w-9 h-9 rounded-lg text-white font-bold text-[11px] inline-flex items-center justify-center shrink-0 ring-1 ring-white/15" data-bg="{{ a.job.company_color }}">{{ a.job|company_mark }}</span>
           <div class="min-w-0 flex-1">
             <a href="{{ url_for('job_details', job_id=a.job.id) }}" class="block text-sm font-semibold text-white truncate hover:text-mint">{{ a.job.title }}</a>
-            <p class="text-[11px] text-cream/55 truncate">{{ a.job.company }} · applied {{ a.applied_label }}</p>
+            <p class="text-[11px] text-cream/65 truncate">{{ a.job.company }} · applied {{ a.applied_label }}</p>
           </div>
           <span class="status-chip status-{{ a.status }} text-[10.5px]">{{ a.status }}</span>
         </li>
         {% endfor %}
       </ul>
       {% else %}
-      <div class="nx-empty"><i data-lucide="send" class="w-6 h-6 text-cream/30 mx-auto"></i><p class="text-xs text-cream/55 mt-2">You haven't applied anywhere yet. Your applications and their status will be tracked here.</p></div>
+      <div class="nx-empty"><i data-lucide="send" class="w-6 h-6 text-cream/30 mx-auto"></i><p class="text-xs text-cream/65 mt-2">You haven't applied anywhere yet. Your applications and their status will be tracked here.</p><a href="{{ url_for('jobs') }}" class="btn btn-primary btn-sm mt-4 inline-flex">Find a job to apply for</a></div>
       {% endif %}
     </section>
   </div>
@@ -449,7 +449,7 @@
       {% for s in missing[:4] %}
       <li class="flex items-center gap-2.5 text-sm text-cream/80">
         <span class="w-6 h-6 rounded-lg inline-flex items-center justify-center bg-[#FF3B5C]/15 text-[#FF8FA3] shrink-0"><i data-lucide="{{ s.icon }}" class="w-3.5 h-3.5"></i></span>
-        <span class="flex-1">{{ s.label }}</span><span class="text-[11px] text-cream/45">+{{ s.weight }}%</span>
+        <span class="flex-1">{{ s.label }}</span><span class="text-[11px] text-cream/65">+{{ s.weight }}%</span>
       </li>
       {% endfor %}
     </ul>
@@ -457,7 +457,7 @@
       <svg class="nx-nudge-arrow-down lg:hidden" viewBox="0 0 40 50" aria-hidden="true"><path d="M20 4v34M6 26l14 16 14-16" fill="none" stroke="#FF3B5C" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <a href="{{ url_for('seeker.profile') }}" id="pf-nudge-ok" class="btn w-full justify-center font-bold text-white nx-nudge-btn">OK, complete my profile <i data-lucide="arrow-right" class="w-4 h-4"></i></a>
     </div>
-    <p class="hidden lg:flex items-center justify-center gap-1.5 text-[11px] text-cream/45 mt-3"><i data-lucide="arrow-left" class="w-3.5 h-3.5 text-[#FF6B87]"></i> Or open <b class="text-cream/70">Career Profile</b> from the menu</p>
+    <p class="hidden lg:flex items-center justify-center gap-1.5 text-[11px] text-cream/65 mt-3"><i data-lucide="arrow-left" class="w-3.5 h-3.5 text-[#FF6B87]"></i> Or open <b class="text-cream/70">Career Profile</b> from the menu</p>
   </div>
 </div>
 {% endif %}

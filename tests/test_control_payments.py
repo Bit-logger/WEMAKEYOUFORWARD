@@ -140,7 +140,8 @@ def test_a_paid_job_goes_online_when_a_database_file_was_not_run(stripe_on, fake
         for _ in range(2):
             assert webhook("checkout.session.completed", sale(jid)).status_code == 200
         ad = job_store.get_job(jid)
-        assert ad["status"] == "Approved" and 30 <= ad["days_left"] <= 31
+        # Without the exact end time the closing day counts, and that ends later than midnight in Sydney: up to 32.
+        assert ad["status"] == "Approved" and 30 <= ad["days_left"] <= 32
         assert [r["status"] for r in rows(fake_db)] == ["paid"]
     finally:
         fake_db.missing_columns = set()

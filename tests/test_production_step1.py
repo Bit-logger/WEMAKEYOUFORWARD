@@ -174,7 +174,7 @@ def test_new_password_is_saved_and_old_sessions_end(client, fake_db, role, home)
         return {"email": account["email"]}
     sign_in(client)
     with mock.patch.object(auth_common, "_http_json", side_effect=supabase):
-        res = client.post(f"/{role}/reset", data={"csrf_token": "tok", "access_token": "abc", "password": "NewPass123"})
+        res = client.post(f"/{role}/reset", data={"csrf_token": "tok", "access_token": "abc", "password": "NewPass123", "password_confirm": "NewPass123"})
     assert res.status_code == 302 and res.location.endswith(f"/{role}/login")
     assert sent == [("PUT", "https://offline.supabase.invalid/auth/v1/user", {"password": "NewPass123"}, "Bearer abc")]
     assert other.get(protected).status_code == 302          # the old browser has to log in again
@@ -190,7 +190,7 @@ def test_custom_email_template_link(client):
     assert b'value="h1"' in page.data
     sign_in(client)
     with mock.patch.object(auth_common, "_http_json", side_effect=supabase):
-        client.post("/seeker/reset", data={"csrf_token": "tok", "token_hash": "h1", "password": "NewPass123"})
+        client.post("/seeker/reset", data={"csrf_token": "tok", "token_hash": "h1", "password": "NewPass123", "password_confirm": "NewPass123"})
     assert sent == ["verify", "user"]
 
 
@@ -201,7 +201,7 @@ def test_reset_errors_are_friendly(client, status, code, expected):
     body = io.BytesIO(json.dumps({"error_code": code, "msg": "internal detail"}).encode())
     err = urllib.error.HTTPError("https://x", status, "no", {}, body)
     with mock.patch.object(auth_common, "_http_json", side_effect=err):
-        page = client.post("/seeker/reset", data={"csrf_token": "tok", "access_token": "a", "password": "NewPass123"})
+        page = client.post("/seeker/reset", data={"csrf_token": "tok", "access_token": "a", "password": "NewPass123", "password_confirm": "NewPass123"})
     assert expected in page.get_data(as_text=True) and "internal detail" not in page.get_data(as_text=True)
 
 

@@ -50,14 +50,17 @@ flask --app app seed-demo      # prints demo@northlane.com.au + a password
 ```
 
 Environment variables: copy `.env.example`; every setting is explained in [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
+All addresses of the JSON API: [docs/API.md](docs/API.md). Backups: [docs/BACKUP_AND_RESTORE.md](docs/BACKUP_AND_RESTORE.md).
 
 Run the tests (no keys or database needed, they use an offline copy): `pip install -r requirements-dev.txt`, then
 `python -m pytest tests`
 
+The same tests on a real PostgreSQL (Linux): see the first lines of `tests/real_database.py`.
+
 ## Database
 
 New database: run `supabase/schema.sql` in the Supabase SQL Editor, then the `migration_...` files in number order, up to
-`migration_013_order_payment.sql` (there are two files with number 008: run both). Every file can be run again safely.
+`migration_018_modules_9_to_16.sql` (there are two files with number 008: run both; there is no 014). Every file can be run again safely.
 
 ## Job seeker accounts (real authentication)
 

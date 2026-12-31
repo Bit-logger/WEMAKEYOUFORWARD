@@ -7,6 +7,9 @@ reset codes and search text), visitor addresses, request bodies, cookies, and th
 import logging
 import os
 import re
+import threading
+import time
+from collections import Counter, deque
 
 ENV_NAME = "APPLICATIONINSIGHTS_CONNECTION_STRING"
 QUIET_PATHS = "healthz,readyz,static/.*"
@@ -36,6 +39,33 @@ def clean(text):
     return text
 
 
+# ------------------------------------------------------------ error alerts --
+ERRORS, WINDOW, PAUSE = 10, 600, 3600       # an email after 10 errors within 10 minutes, at most one an hour (per process)
+_errors = deque(maxlen=ERRORS)              # (time, part of the app)
+_alert = {"app": None, "sent": -1e9}
+_alert_lock = threading.Lock()
+
+
+def _count_error(where):
+    """Email ALERT_EMAIL when errors go up. The email has numbers and names of program parts only, no error texts."""
+    now, to = time.monotonic(), os.environ.get("ALERT_EMAIL", "").strip()
+    with _alert_lock:
+        _errors.append((now, where))
+        if not to or _alert["app"] is None or len(_errors) < ERRORS or now - _errors[0][0] > WINDOW \
+                or now - _alert["sent"] < PAUSE:
+            return
+        _alert["sent"] = now                # before the email: its own failure is an error too
+        parts = Counter(part for _at, part in _errors).most_common()
+    import auth_common
+    with _alert["app"].app_context():
+        auth_common.in_background(
+            auth_common.send_email, to, "JOBFLEX: many errors",
+            f"{ERRORS} errors in the last {max(1, round((now - _errors[0][0]) / 60))} minutes. Where:\n"
+            + "\n".join(f"- {part}: {n}" for part, n in parts)
+            + "\n\nOpen Azure > Application Insights > Failures (or the log stream) to see them. "
+              "The next email comes in an hour at the earliest.")
+
+
 # ------------------------------------------------------------------- logs --
 def _install_log_cleaner():
     """Every log record in the process is cleaned when it is created, so no handler can see the original."""
@@ -45,6 +75,8 @@ def _install_log_cleaner():
 
     def factory(*args, **kwargs):
         record = previous(*args, **kwargs)
+        if record.levelno >= logging.ERROR:
+            _count_error(record.module)
         try:
             message = record.getMessage()
         except (TypeError, ValueError):
@@ -112,6 +144,7 @@ def instrument(app):
 def start(app):
     import admin_auth
     hide_admin_address(admin_auth.url_path())
+    _alert["app"] = app
     _install_log_cleaner()
     if not os.environ.get(ENV_NAME, "").strip():
         return False

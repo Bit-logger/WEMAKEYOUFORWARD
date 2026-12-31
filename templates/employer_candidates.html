@@ -6,7 +6,7 @@
     <span class="icon-badge icon-badge-indigo w-11 h-11"><i data-lucide="user-search" class="w-5 h-5"></i></span>
     <div>
       <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">Find candidates</h1>
-      <p class="text-sm text-cream/55 mt-1">Search job seekers in any country. Pick a country, then narrow by state, district and city or area.</p>
+      <p class="text-sm text-cream/65 mt-1">Search job seekers in any country. Pick a country, then narrow by state, district and city or area.</p>
     </div>
   </div>
 
@@ -23,15 +23,20 @@
     <div class="flex flex-wrap items-center gap-3 mt-5">
       <button type="submit" id="cand-search" class="btn btn-accent"><i data-lucide="search" class="w-4 h-4"></i>Search candidates</button>
       <button type="button" id="cand-clear" class="btn btn-ghost">Clear</button>
-      <span id="cand-count" class="text-sm text-cream/55"></span>
+      <span id="cand-count" class="text-sm text-cream/65"></span>
     </div>
   </form>
 
+  {% if live_jobs %}
+  <div class="flex flex-wrap items-center gap-2 mb-4"><label for="cand-job" class="text-sm text-cream/70">Invite people to apply for</label>
+    <select id="cand-job" class="text-sm border border-grey-line rounded-xl px-3 py-2">{% for j in live_jobs %}<option value="{{ j.id }}">{{ j.title }}</option>{% endfor %}</select></div>
+  {% endif %}
   <div id="cand-results" class="grid md:grid-cols-2 gap-4"></div>
-  <div id="cand-pager" class="flex justify-center gap-2 mt-6"></div>
+  <div id="cand-pager" class="flex flex-wrap items-center justify-center gap-2 mt-6"></div>
 </div>
 {% endblock %}
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/geo-picker.js') }}" defer></script>
 <script nonce="{{ csp_nonce() }}">
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -42,20 +47,35 @@
   async function run(p) {
     page = p || 1;
     const qs = new URLSearchParams({ q: $('cand-q').value.trim(), location: loc, page });
-    $('cand-results').innerHTML = '<p class="text-sm text-cream/50 col-span-full">Searching…</p>';
+    $('cand-count').textContent = 'Searching…';
+    $('cand-results').innerHTML = ('<div class="card p-5" aria-hidden="true"><div class="flex items-start gap-3"><span class="skeleton w-11 h-11 rounded-full shrink-0"></span>' +
+      '<div class="flex-1"><p class="skeleton h-4 rounded w-1/2"></p><p class="skeleton h-3 rounded w-full mt-2"></p></div></div><p class="skeleton h-6 rounded w-full mt-3"></p></div>').repeat(4);
     try {
       const res = await fetch('/api/employer/candidates?' + qs, { credentials: 'same-origin' });
-      const j = await res.json();
-      if (!j.ok) throw new Error(j.error || 'Search failed');
+      const j = await res.json().catch(() => ({}));
+      if (!j.ok) throw new Error(j.error);
       $('cand-count').textContent = j.total + ' candidate' + (j.total === 1 ? '' : 's') + (loc ? ' in ' + loc : ' worldwide');
       $('cand-results').innerHTML = j.candidates.length ? j.candidates.map(card).join('') :
-        '<div class="card p-8 text-center col-span-full"><p class="font-display font-semibold text-navy">No candidates found</p><p class="text-sm text-ink/60 mt-1">Try a broader location (just the country) or fewer keywords.</p></div>';
-      $('cand-pager').innerHTML = j.pages > 1 ? Array.from({ length: Math.min(j.pages, 10) }, (_, i) =>
-        '<button class="btn ' + (i + 1 === j.page ? 'btn-accent' : 'btn-ghost') + ' btn-sm" data-p="' + (i + 1) + '">' + (i + 1) + '</button>').join('') : '';
+        '<div class="card p-8 text-center col-span-full"><p class="font-display font-semibold text-navy">No candidates found</p><p class="text-sm text-ink/60 mt-1">Try a broader location (just the country) or fewer keywords.</p><button type="button" class="btn btn-primary btn-sm mt-4" data-clear-all>Clear the search</button></div>';
+      $('cand-pager').innerHTML = j.pages > 1 ? pager(j.page, j.pages) : '';
       if (window.lucide) lucide.createIcons();
     } catch (err) {
-      $('cand-results').innerHTML = '<p class="text-sm text-red-400 col-span-full">' + esc(err.message) + '</p>';
+      const said = err instanceof TypeError || !err.message ? 'Check your internet connection, then try again.' : err.message;
+      $('cand-count').textContent = '';
+      $('cand-results').innerHTML = '<div class="card p-8 text-center col-span-full" role="alert"><p class="font-display font-semibold text-navy">The search did not work</p><p class="text-sm text-ink/60 mt-1">' + esc(said) + '</p><button type="button" class="btn btn-primary btn-sm mt-4" data-again>Try again</button></div>';
+      $('cand-results').querySelector('[data-again]').addEventListener('click', () => run(page));
     }
+  }
+  // Previous, up to 7 page numbers around the current one, Next: every page can be reached.
+  function pager(now, last) {
+    const button = (p, text, on) => '<button type="button" class="btn ' + (on ? 'btn-accent' : 'btn-ghost') + ' btn-sm" data-p="' + p + '"' +
+      (on ? ' aria-current="page"' : '') + (p < 1 || p > last ? ' disabled' : '') + '>' + text + '</button>';
+    const from = Math.max(1, Math.min(now - 3, last - 6)), to = Math.min(last, from + 6);
+    let html = button(now - 1, 'Previous');
+    if (from > 1) html += button(1, '1') + (from > 2 ? '<span class="text-cream/55">…</span>' : '');
+    for (let p = from; p <= to; p++) html += button(p, p, p === now);
+    if (to < last) html += (to < last - 1 ? '<span class="text-cream/55">…</span>' : '') + button(last, last);
+    return html + button(now + 1, 'Next');
   }
   function card(c) {
     const skills = c.skills.map((s) => '<span class="chip">' + esc(s) + '</span>').join(' ');
@@ -66,10 +86,26 @@
       '<p class="text-sm text-ink/70 truncate">' + esc(c.headline || 'Job seeker') + '</p>' +
       '<p class="text-xs text-ink/50 mt-0.5 flex items-center gap-1"><i data-lucide="map-pin" class="w-3.5 h-3.5"></i>' + esc(c.location || 'Location not set') + '</p></div></div>' +
       (skills ? '<div class="flex flex-wrap gap-1.5 mt-3">' + skills + '</div>' : '') +
-      '<p class="text-xs text-ink/50 mt-3">' + (meta || '') + (c.experience_count ? (meta ? ' · ' : '') + c.experience_count + ' role' + (c.experience_count > 1 ? 's' : '') : '') + '</p></div>';
+      '<p class="text-xs text-ink/50 mt-3">' + (meta || '') + (c.experience_count ? (meta ? ' · ' : '') + c.experience_count + ' role' + (c.experience_count > 1 ? 's' : '') : '') + '</p>' +
+      ($('cand-job') ? '<button type="button" class="btn btn-outline btn-sm mt-3" data-invite="' + Number(c.id) + '">Invite to apply</button>' : '') + '</div>';
   }
+  $('cand-results').addEventListener('click', async (e) => {
+    const button = e.target.closest('[data-invite]');
+    if (!button) return;
+    button.disabled = true;
+    let result = {};
+    try {
+      const res = await fetch('/api/employer/jobs/' + $('cand-job').value + '/invite', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ candidate_id: Number(button.dataset.invite) }) });
+      result = await res.json();
+    } catch (err) { result = { error: 'No connection. Please try again.' }; }
+    if (result.ok) button.textContent = 'Invited';
+    else button.disabled = false;
+    showToast(result.message || result.error || 'Something went wrong. Please try again.', { icon: result.ok ? 'mail-check' : 'alert-circle' });
+  });
   $('cand-form').addEventListener('submit', () => run(1));
   $('cand-clear').addEventListener('click', () => { $('cand-q').value = ''; loc = ''; document.querySelectorAll('#cand-form [data-k]').forEach((i) => { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); }); run(1); });
+  $('cand-results').addEventListener('click', (e) => { if (e.target.closest('[data-clear-all]')) $('cand-clear').click(); });
   $('cand-pager').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) run(Number(b.dataset.p)); });
   run(1);
 })();

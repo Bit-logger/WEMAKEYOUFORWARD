@@ -1,13 +1,4 @@
 (function () {
-  const rows = Array.from(document.querySelectorAll('[data-app-row]'));
-  const noResults = document.querySelector('[data-no-results]');
-
-  document.querySelector('[data-application-search]')?.addEventListener('input', (event) => {
-    const term = event.target.value.trim().toLowerCase();
-    rows.forEach((row) => { row.hidden = !row.dataset.searchText.includes(term); });
-    noResults.hidden = !rows.length || rows.some((row) => !row.hidden);
-  });
-
   function closeMenus(except) {
     document.querySelectorAll('[data-app-menu]').forEach((menu) => {
       if (menu === except) return;

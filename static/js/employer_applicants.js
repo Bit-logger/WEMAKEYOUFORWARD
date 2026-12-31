@@ -70,20 +70,38 @@
     byId('profile-modal-body').innerHTML = `
       <div class="flex items-center gap-3 mb-4">
         <span class="w-14 h-14 rounded-full bg-cream-dim text-navy flex items-center justify-center font-display font-bold">${esc(c.avatar_initials)}</span>
-        <div><p class="font-display font-semibold text-navy">${esc(c.name)}</p><p class="text-xs text-ink/50">${esc(c.title)}</p></div>
+        <div><p class="font-display font-semibold text-navy">${esc(c.name)}</p><p class="text-xs text-ink/50">${esc(c.title || 'No headline provided')}</p></div>
       </div>
       <div class="space-y-3">
         ${line('Applied for', c.job_title)}${line('Applied on', c.applied_date)}${line('Email', c.email)}
-        ${c.location ? line('Location', c.location) : ''}${line('Experience', c.experience)}
-        <div><span class="text-ink/50 block mb-1.5">Skills</span><div class="flex flex-wrap gap-1.5">${c.skills.map((s) => `<span class="chip">${esc(s)}</span>`).join('')}</div></div>
+        ${c.location ? line('Location', c.location) : ''}${line('Experience', c.experience || 'Not provided')}
+        <div><span class="text-ink/50 block mb-1.5">Skills</span><div class="flex flex-wrap gap-1.5">${c.skills.map((s) => `<span class="chip">${esc(s)}</span>`).join('') || 'Not provided'}</div></div>
+        ${c.history.length ? `<div><span class="text-ink/50 block mb-1">Work history</span>${c.history.map((r) => `<p class="text-navy break-words">${esc(r.title)}, ${esc(r.company)}${r.start || r.end ? ` <span class="text-ink/50">(${esc([r.start, r.end].filter(Boolean).join(' – '))})</span>` : ''}</p>`).join('')}</div>` : ''}
+        ${c.education.length ? `<div><span class="text-ink/50 block mb-1">Education</span>${c.education.map((r) => `<p class="text-navy break-words">${esc([r.qualification, r.institution, r.year].filter(Boolean).join(', '))}</p>`).join('')}</div>` : ''}
         ${c.answers.map((x) => text(esc(x.q), x.a + (x.want && x.want !== x.a ? ` (you hoped for: ${x.want})` : ''))).join('')}
         ${text('Cover note', c.cover_note)}${text('Your feedback', c.feedback)}
         ${c.has_cv ? `<a class="btn btn-outline btn-sm" href="/employer/applicants/${c.id}/cv"><i data-lucide="download" class="w-4 h-4"></i>Download CV</a>` : '<p class="text-xs text-ink/50">This candidate has not uploaded a CV file.</p>'}
+        <form data-note-form="${c.id}" class="pt-3 border-t border-grey-line">
+          <label for="private-note" class="text-ink/50 block mb-1">Private note (only you see it)</label>
+          <textarea id="private-note" rows="3" maxlength="2000" class="w-full text-sm border border-grey-line rounded-xl px-3 py-2">${esc(c.note)}</textarea>
+          <button type="submit" class="btn btn-outline btn-sm mt-2">Save note</button>
+        </form>
         <p class="pt-3 border-t border-grey-line text-right"><button type="button" class="auth-link text-xs text-rose" data-delete-application="${c.id}">Delete this application</button></p>
       </div>`;
     openModal('profile-modal');
     if (window.lucide) lucide.createIcons();
   }
+
+  document.addEventListener('submit', async (e) => {
+    const form = e.target.closest('[data-note-form]');
+    if (!form) return;
+    e.preventDefault();
+    const note = form.querySelector('textarea').value.trim();
+    if (await post(`/api/applicants/${form.dataset.noteForm}/note`, { note })) {
+      find(form.dataset.noteForm).note = note;
+      showToast('Note saved.', { icon: 'check-circle-2' });
+    }
+  });
 
   document.addEventListener('click', async (e) => {
     const el = e.target.closest('[data-move], [data-view-profile], [data-delete-application]');

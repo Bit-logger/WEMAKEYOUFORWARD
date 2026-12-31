@@ -32,6 +32,7 @@ RUN_SQL = "The database update is missing. Run the newest files of the supabase 
 
 # endpoint -> (permission, fresh passkey check needed)
 API_RULES = {
+    "adminmanage.api_refund_decline": ("payments.view", True),
     "adminmanage.api_job_create": ("jobs.edit", False),
     "adminmanage.api_job_update": ("jobs.edit", False),
     "adminmanage.api_application_create": ("applications.manage", False),
@@ -43,6 +44,7 @@ API_RULES = {
     "adminmanage.api_content_save": ("content.manage", True),
     "adminmanage.api_content_reset": ("content.manage", True),
     "adminmanage.api_review_status": ("reviews.manage", False),
+    "adminmanage.api_review_reply": ("reviews.manage", False),
     "adminmanage.api_review_delete": ("reviews.manage", True),
     "adminmanage.api_test_email": ("services.manage", False),
     "adminmanage.api_service_create": ("services.manage", True),
@@ -125,7 +127,7 @@ def create_blueprint(admin_path):
         which = which if which in rec.PAYMENT_FILTERS else ""
         result = rec.payments_page(which, number)
         return show("payments", filters=rec.PAYMENT_FILTERS, which=which, page=number, pages=rec.pages(result["total"]),
-                    totals=rec.payment_totals(), webhook_ready=payments.enabled() and bool(payments.webhook_secret()), **result)
+                    totals=rec.payment_totals(), requests=rec.refund_requests(), webhook_ready=payments.enabled() and bool(payments.webhook_secret()), **result)
 
     @page("/plans", "payments.view")
     def plans_page():
@@ -210,6 +212,11 @@ def create_blueprint(admin_path):
                     changed=site_content.changed(group))
 
     # -------------------------------------------------------------- APIs --
+    @api("/payments/<int:payment_id>/refund-decline")
+    def api_refund_decline(form, payment_id):
+        _note(payment_id=payment_id)
+        return rec.decline_refund(payment_id) and {"message": "The request is closed. No money was moved."}
+
     @api("/reviews/<int:review_id>/status")
     def api_review_status(form, review_id):
         status = form.get("status")
@@ -218,6 +225,16 @@ def create_blueprint(admin_path):
         _note(review_status=status)
         return reviews.set_status(review_id, status) and {
             "message": "The review is online." if status == reviews.PUBLISHED else "The review is hidden."}
+
+    @api("/reviews/<int:review_id>/reply")
+    def api_review_reply(form, review_id):
+        """Publish or hide the company's reply to a review."""
+        status = form.get("status")
+        if status not in (reviews.PUBLISHED, reviews.HIDDEN):
+            raise rec.FormError("Choose Publish or Hide.", "status")
+        _note(reply_status=status)
+        return reviews.set_reply_status(review_id, status) and {
+            "message": "The reply is online." if status == reviews.PUBLISHED else "The reply is hidden."}
 
     @api("/reviews/<int:review_id>/delete")
     def api_review_delete(form, review_id):

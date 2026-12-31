@@ -19,7 +19,7 @@
       <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">
         Explore top companies
       </h1>
-      <p class="text-sm text-cream/50 mt-1">
+      <p class="text-sm text-cream/65 mt-1">
         See who is hiring on JOBFLEX and browse the jobs they have posted.
       </p>
     </div>
@@ -39,7 +39,7 @@
           class="company-color-badge w-12 h-12 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0"
           data-bg-color="{{ c.color }}"
           aria-hidden="true"
-        >{{ c.initials }}</span>
+        >{{ c|company_mark }}</span>
 
         <div class="min-w-0">
           <h2 class="font-display font-semibold text-navy leading-tight break-words">
@@ -54,8 +54,8 @@
       </div>
 
       <!-- Company Description -->
-      <p class="text-sm text-ink/60 flex-1">
-        Hiring now on JOBFLEX.
+      <p class="text-sm text-ink/60 flex-1 break-words">
+        {{ c.about|truncate(140) if c.about else 'Hiring now on JOBFLEX.' }}
       </p>
 
       <!-- Location and Employee Count -->
@@ -106,6 +106,7 @@
       <p class="text-sm text-ink/60 mt-2">
         Please check back later to explore companies hiring on JOBFLEX.
       </p>
+      <a href="{{ url_for('jobs') }}" class="btn btn-primary btn-sm mt-4">See all jobs</a>
     </div>
 
     {% endfor %}

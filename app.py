@@ -1,18 +1,20 @@
 import click
-import csv
-import io
 import os
 import secrets
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+
+if __name__ == "__main__":
+    os.environ.setdefault("JOBFLEX_LOCAL", "1")       # "python app.py": a developer's own computer (auth_common.demo_enabled)
 
 from dotenv import load_dotenv
 load_dotenv()
 
 import httpx
 from flask import Flask, Response, abort, g, render_template, session, jsonify, request, redirect, url_for, send_file, flash
-from markupsafe import escape
+from markupsafe import Markup, escape
 from postgrest.exceptions import APIError
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -40,16 +42,22 @@ import payments
 import price_plans
 import questions
 import reviews
+import safe_json
 import salary_guide
 import admin_auth
+import applicant_export
 import admin_manage
+import admin_records
 import admin_routes
 import admin_store
 import monitoring
+import paging
 import runtime_config
 import services
 import settings_store
 import site_content
+import team
+import two_step
 import validators as v
 import compression
 import excel_service
@@ -61,6 +69,7 @@ from seeker_auth import current_seeker, seeker_required
 
 runtime_config.check()          # production stops here, with a clear message, if a required setting is missing
 app = Flask(__name__)
+app.json = safe_json.SafeJSON(app)
 monitoring.start(app)           # Application Insights; does nothing without a connection string
 
 # --- Security / session config -------------------------------------------------
@@ -95,6 +104,7 @@ if app.config.get("SUPABASE_CONFIGURED") and auth_common.demo_enabled():
         except Exception as exc:  # table missing -> tell the developer what to run
             app.logger.error("Jobs table not ready (%s). Run supabase/migration_002_jobs.sql in Supabase.", exc)
 app.register_blueprint(employer_auth.bp)
+app.register_blueprint(team.bp)
 app.register_blueprint(seeker_auth.bp)
 app.register_blueprint(seeker_portal.api_bp)
 app.register_blueprint(chatbot.bp)
@@ -145,8 +155,11 @@ PUBLIC_PAGES = {"index", "jobs", "job_details", "companies", "company_jobs", "sa
 
 @app.context_processor
 def inject_globals():
-    employer = current_employer()
-    seeker_row = None if employer else current_seeker()
+    try:
+        employer = current_employer()
+        seeker_row = None if employer else current_seeker()
+    except db.Unavailable:                  # show the page as to a visitor; the person stays signed in
+        employer = seeker_row = g.employer = g.seeker = None
     if employer:
         role = "employer"          # a real login always wins over the demo switcher
     elif seeker_row:
@@ -162,8 +175,9 @@ def inject_globals():
     return {
         "demo_role": role,
         "unread": inbox.unread_counts(role, me["id"]) if me else {"bell": 0, "messages": 0},
-        "employer_user": employer,
-        "cart_count": len(job_store.unpaid(employer)) if employer else 0,
+        "employer_user": employer_auth.current_login(),     # the person; the company account is employer_company
+        "employer_owner": employer_auth.is_owner(),
+        "cart_count": job_store.cart_count(employer) if employer else 0,
         "employer_company": current_company(),
         "seeker_user": store.seeker_display(seeker_row) if seeker_row else None,
         "csrf_token": employer_auth.csrf_token,
@@ -191,6 +205,15 @@ app.add_template_filter(price_plans.split_soon, "split_soon")
 app.add_template_filter(au_time.label, "nice_date")
 app.add_template_filter(au_time.day, "date_input")
 app.add_template_filter(_slug, "company_key")
+
+
+@app.template_filter("company_mark")
+def company_mark(row):
+    """What goes into the coloured square of a company or of a job: the company's logo, or else its initials."""
+    logo = row.get("company_logo") or row.get("logo")
+    if logo:
+        return Markup('<img class="jf-logo" src="{}" alt="" loading="lazy">').format(logo)
+    return row.get("company_initials") or row.get("initials") or "?"
 
 
 @app.template_filter("posted_label")
@@ -241,6 +264,17 @@ def send_due_alerts(resp):
 # Testing shortcuts. They answer 404 whenever demo mode is off (always in production unless JOBFLEX_DEMO_MODE=1).
 DEMO_ENDPOINTS = {"seeker.skip", "seeker.skip_login", "employer.skip", "employer.skip_login",
                   "skip_seeker", "skip_employer", "api_demo_role"}
+
+
+@app.before_request
+def refuse_impossible_values():
+    """Values that no page sends and that PostgreSQL answers with an error: huge row numbers and the zero character."""
+    if any(isinstance(x, int) and x >= 2 ** 63 for x in (request.view_args or {}).values()):
+        abort(404)                              # no row can have this number; PostgreSQL answers it with an error
+    if "%00" in request.query_string.decode("latin-1") or "\x00" in request.path:
+        abort(400)
+    if request.mimetype == "application/x-www-form-urlencoded" and any("\x00" in x for xs in request.form.listvalues() for x in xs):
+        abort(400)
 
 
 @app.before_request
@@ -355,10 +389,9 @@ def index():
 
 @app.route("/jobs")
 def jobs():
-    live_jobs = [api.list_view(j) for j in data.live_jobs()]
     return render_template(
         "jobs.html",
-        jobs_json=live_jobs,
+        first=api.search_jobs(), industry_counts=Counter(j["industry"] for j in data.live_jobs()),
         saved_ids=store.saved_job_ids(current_seeker()["id"]) if current_seeker() else [],
         applied_ids=list(store.applied_job_ids(current_seeker()["id"])) if current_seeker() else [],
         locations=data.LOCATIONS,
@@ -368,7 +401,7 @@ def jobs():
         experience_levels=data.EXPERIENCE_LEVELS,
         salary_label=data.salary_label,
         searches=job_alerts.for_seeker(current_seeker()["id"])[:3] if current_seeker() else [],
-        frequencies=job_alerts.FREQUENCIES, synonyms=job_alerts.SYNONYMS, states=job_alerts.STATES,
+        frequencies=job_alerts.FREQUENCIES,
     )
 
 
@@ -378,7 +411,10 @@ def _companies(jobs):
     for j in jobs:
         item = found.setdefault(_slug(j["company"]), {
             "slug": _slug(j["company"]), "name": j["company"], "initials": j["company_initials"],
-            "color": j["company_color"], "industry": j["industry"], "location": j["location"], "jobs": []})
+            "color": j["company_color"], "industry": j["industry"], "location": j["location"], "jobs": [],
+            "logo": "", "about": "", "website": ""})
+        for key in ("logo", "about", "website"):
+            item[key] = item[key] or j.get(f"company_{key}") or ""
         item["jobs"].append(j)
     for item in found.values():
         item["open_roles"] = len(item["jobs"])
@@ -406,8 +442,9 @@ def company_jobs(slug):
     if not company:
         return render_template("404.html"), 404
     return render_template("company_jobs.html", company=company, jobs=[j for j in company["jobs"] if job_store.is_live(j)],
-                           salary_label=data.salary_label, reviews=shown, rating=reviews.summary(shown),
-                           may_review=may_review, my_review=reviews.own(me["id"], slug) if may_review else None,
+                           salary_label=data.salary_label, reviews=shown, rating=reviews.rating(slug),
+                           may_review=may_review, owns_page=bool(current_company() and _slug(current_company()["name"]) == slug),
+                           reply_limits=(reviews.MIN_REPLY, reviews.MAX_REPLY), my_review=reviews.own(me["id"], slug) if may_review else None,
                            ratings=reviews.RATINGS, limits=(reviews.MAX_TITLE, reviews.MIN_BODY, reviews.MAX_BODY))
 
 
@@ -517,7 +554,7 @@ def job_details(job_id):
                            similar=similar, profile_percent=percent, cv=cv, salary_label=data.salary_label,
                            closes=store.format_date(job["closing_date"]),
                            google_job=api.job_posting(job) if job["status"] == "Approved" and not job["is_demo"] else None,
-                           rating=reviews.summary(reviews.published(_slug(job["company"]))),
+                           rating=reviews.rating(_slug(job["company"])),
                            report_reasons=seeker_portal.REPORT_REASONS)
 
 
@@ -549,7 +586,10 @@ def employer_dashboard():
     employer = current_employer()
     my_jobs = sorted(data.jobs_for_employer(employer), key=lambda j: j["posted_days_ago"])
     live_jobs = [j for j in my_jobs if job_store.is_live(j)]
-    my_candidates = data.candidates_for_employer(employer)
+    try:
+        my_candidates, applicants_failed = data.candidates_for_employer(employer), False
+    except job_store.ApplicantsUnavailable:         # the rest of the dashboard still works
+        my_candidates, applicants_failed = [], True
     shortlisted = sum(1 for c in my_candidates if c["stage"] in ("Shortlisted", "Interview", "Offer", "Hired"))
     recent_applicants = sorted(my_candidates, key=lambda c: c["applied_date"], reverse=True)[:5]
     bulk_options = {
@@ -560,19 +600,20 @@ def employer_dashboard():
         "formats": list(excel_service.ALLOWED_EXTENSIONS), "stripe": payments.enabled(),
         "closing": [d.isoformat() for d in excel_service.closing_limits()],
     }
+    jobs_shown, page, pages = paging.page_of(my_jobs)
     return render_template(
-        "employer_dashboard.html", company=current_company(), my_jobs=my_jobs,
+        "employer_dashboard.html", company=current_company(), my_jobs=my_jobs, jobs_shown=jobs_shown, page=page, pages=pages,
         active_jobs=len(live_jobs),
         total_views=sum(j.get("views", 0) or 0 for j in my_jobs),
         total_apps=sum(j.get("applications_count", 0) or 0 for j in my_jobs),
         performance=insights.ad_performance(my_jobs), waiting=insights.waiting(my_candidates),
-        shortlisted=shortlisted, recent_applicants=recent_applicants, bulk_options=bulk_options)
+        shortlisted=shortlisted, recent_applicants=recent_applicants, applicants_failed=applicants_failed, bulk_options=bulk_options)
 
 
 @app.route("/post-job")
 @company_email_required
 def post_job():
-    draft, resend, posted = None, False, False
+    draft, resend, posted, copied = None, False, False, False
     if request.args.get("job"):                 # edit a draft, a posted ad, or an ad an admin rejected
         draft = job_store.own_editable(current_employer(), request.args["job"])
         if not draft:
@@ -584,7 +625,17 @@ def post_job():
             last = max(first, min(last, au_time.day(draft["live_until"])))
         if (resend or posted) and not first <= draft["closing_date"] <= min(last, au_time.day(draft["live_until"]) or last):
             draft["closing_date"] = ""          # the paid days decide
-    return render_template("post_job.html", draft=draft and job_store.form_values(draft), resend=resend, posted=posted, industries=data.INDUSTRIES, job_types=data.JOB_TYPES,
+    elif request.args.get("copy"):              # a new job with the text of an old one. Nothing is saved yet
+        draft = job_store.own_job(current_employer(), request.args["copy"])
+        if not draft:
+            return render_template("404.html"), 404
+        copied = True
+        first, last = (d.isoformat() for d in excel_service.closing_limits())
+        if not first <= (draft["closing_date"] or "") <= last:
+            draft["closing_date"] = ""
+        draft["id"] = None                      # saving it makes a new job
+    return render_template("post_job.html", draft=draft and job_store.form_values(draft), resend=resend, posted=posted,
+                            copied=copied, industries=data.INDUSTRIES, job_types=data.JOB_TYPES,
                             work_modes=data.WORK_MODES, experience_levels=data.EXPERIENCE_LEVELS,
                             locations=data.LOCATIONS, closing_limits=excel_service.closing_limits(),
                             max_questions=questions.MAX_QUESTIONS)
@@ -594,7 +645,8 @@ def post_job():
 @app.route("/employer/candidates")
 @employer_required
 def employer_candidates():
-    return render_template("employer_candidates.html", company=current_company())
+    return render_template("employer_candidates.html", company=current_company(),
+                           live_jobs=[j for j in data.jobs_for_employer(current_employer()) if job_store.is_live(j)])
 
 
 @app.get("/api/employer/candidates")
@@ -657,10 +709,10 @@ ADMIN_JOBS_SHOWN = 50       # on the dashboard, waiting jobs first; the Jobs pag
 @app.route("/applicants")
 @employer_required
 def applicants():
-    mine = data.candidates_for_employer(current_employer())
+    everyone = data.candidates_for_employer(current_employer())
     job = data.get_job(request.args.get("job"))         # set when opened from a notification about one job
-    if job:
-        mine = [c for c in mine if c["job_id"] == job["id"]]
+    words = v.clean_text(request.args.get("q"), 100)
+    mine = job_store.find_applicants(everyone, words, job["id"] if job else None)
     grouped = {s: [c for c in mine if c["stage"] == s] for s in job_store.STAGES}
     raw = request.args.get("show", "")
     show = max(APPLICANTS_SHOWN, int(raw)) if raw.isascii() and raw.isdigit() and len(raw) < 6 else APPLICANTS_SHOWN
@@ -669,26 +721,24 @@ def applicants():
     return render_template("applicants.html", grouped=grouped, counts=counts, stages=job_store.STAGES,
                            candidates=[c for people in grouped.values() for c in people],
                            show_more=show + APPLICANTS_SHOWN if max(counts.values()) > show else 0,
-                           only_job=job if mine else None)
+                           words=words, found=len(mine), my_jobs=sorted({(c["job_id"], c["job_title"]) for c in everyone},
+                                                                        key=lambda j: j[1].lower()),
+                           only_job=job if job and job_store._owns(current_employer(), job) else None)
 
 
-@app.get("/applicants/export.csv")
+@app.get("/applicants/export.xlsx")
 @employer_required
 def export_applicants():
-    """The applicants as a table for Excel: of all jobs, or of the one in ?job=."""
-    wanted = request.args.get("job", "")
-    rows = [c for c in data.candidates_for_employer(current_employer()) if wanted in ("", str(c["job_id"]))]
-    out = io.StringIO()
-    table = csv.writer(out)
-    table.writerow(["Name", "Email", "Job", "Stage", "Applied", "Location", "Skills", "Cover note", "Answers", "Interview (UTC)", "Feedback"])
-    for c in rows:
-        cells = [c["name"], c["email"], c["job_title"], "Not selected" if c["stage"] == "Rejected" else c["stage"], c["applied_date"],
-                 c["location"], ", ".join(c["skills"]), c["cover_note"], "\n".join(f"{a['q']} {a['a']}" for a in c["answers"]),
-                 c["interview_at"][:16].replace("T", " "), c["feedback"]]
-        # Excel would run a cell that starts like a formula; these texts are written by strangers.
-        table.writerow(["'" + x if x[:1] in ("=", "+", "-", "@", "\t", "\r") else x for x in map(str, cells)])
-    return app.response_class("\ufeff" + out.getvalue(), mimetype="text/csv", headers={
-        "Content-Disposition": "attachment; filename=applicants.csv", "Cache-Control": "no-store"})
+    """The applicants on the board (same search, job and stage) as an Excel file."""
+    job, stage = data.get_job(request.args.get("job")), request.args.get("stage", "")
+    if request.args.get("job") and not (job and job_store._owns(current_employer(), job)):
+        abort(404)
+    rows = job_store.find_applicants(data.candidates_for_employer(current_employer()), v.clean_text(request.args.get("q"), 100),
+                                     job["id"] if job else None, stage if stage in job_store.STAGES else "")
+    resp = send_file(applicant_export.workbook(rows), as_attachment=True, download_name="JOBFLEX applicants.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 # --- Admin dashboard (sign-in lives in admin_routes.py: passkey + mandatory TOTP) ----------
@@ -711,6 +761,10 @@ def admin():
         seekers = db.get_db().table("seekers").select("id, email, full_name, created_at").order("created_at", desc=True).limit(20).execute().data or []
         seekers = [encryption.decrypt_row("seekers", r) for r in seekers]
         employers = db.get_db().table("employers").select("id, email, created_at, companies(name, registered_name)").order("created_at", desc=True).limit(100).execute().data or []
+        team = {c["id"]: c["owner_id"] for c in job_store.colleagues()}
+        companies = admin_records._employers(team.values()) if team else {}
+        for e in employers:
+            e["team_of"] = companies.get(team.get(e["id"]), {}).get("name")
     return render_template("admin.html", stats=stats, live_jobs=live_jobs,
                             pending_jobs=pending_jobs, rejected_jobs=rejected_jobs,
                             all_jobs=(pending_jobs + [j for j in every_job if j["status"] != "Pending"])[:ADMIN_JOBS_SHOWN],
@@ -734,14 +788,32 @@ def api_admin_location_scope():
     return jsonify({"ok": ok, "message" if ok else "error": msg, "scope": settings_store.location_scope()}), 200 if ok else 400
 
 
+# What went wrong, what to do next, and if loading the page again can help.
+ERROR_PAGES = {
+    400: ("This link or form is not complete", "Go back and try again. If you followed a link, open the page from our menu instead.", False),
+    403: ("This page is out of date", "You may have been away for a while. Open the page again and repeat the last step.", True),
+    405: ("This page can't be opened this way", "Go back and use the button on the page.", False),
+    413: ("This file is too large", "Go back and choose a smaller file.", False),
+    429: ("Too many tries", "Please wait a minute, then try again.", True),
+    500: ("Something went wrong on our side", "We have made a note of it. Please try again. If it happens again, contact us.", True)}
+
+
 @app.errorhandler(HTTPException)
 def http_error(e):
-    """The API always answers in JSON, also for errors."""
+    """A clear page without codes for visitors. The API always answers in JSON, also for errors."""
     down = getattr(e, "original_exception", None)
     if isinstance(down, db.Unavailable):        # the database went away while another error page was being made
         return database_down(down)
     if not request.path.startswith("/api/"):
-        return e
+        if e.response is not None or e.code not in ERROR_PAGES:         # also Flask's own redirects
+            return e
+        title, text, again = ERROR_PAGES[e.code]
+        resp = app.make_response(app.jinja_env.get_template("503.html").render(title=title, text=text, again=again))
+        resp.status_code = e.code
+        resp.headers["Cache-Control"] = "no-store"
+        if getattr(e, "valid_methods", None):
+            resp.headers["Allow"] = ", ".join(e.valid_methods)
+        return resp
     messages = {400: "The request is not valid.", 403: "This page is out of date. Reload it and try again. (API: send the X-CSRF-Token header.)",
                 405: "This address does not accept this method.", 413: "The file or text is too large.",
                 415: "Send JSON with the header Content-Type: application/json.",
@@ -771,7 +843,7 @@ def database_down(exc):
         raise exc
     app.logger.error("Database not available (%s) on %s", type(exc).__name__, request.endpoint)
     if request.path.startswith("/api/"):
-        resp = jsonify({"ok": False, "error": "JOBFLEX is not available right now. Please try again in a minute."})
+        resp = jsonify({"ok": False, "error": getattr(exc, "message", db.Unavailable.message)})
     else:
         resp = app.make_response(app.jinja_env.get_template("503.html").render())
     resp.status_code = 503
@@ -926,6 +998,8 @@ def api_checkout():
 def api_move_stage(candidate_id):
     payload = request.get_json(silent=True) or {}
     stage, details, extra = v.text(payload, "stage"), {}, ""
+    if stage not in job_store.STAGES:
+        return jsonify({"ok": False, "error": "Choose a valid stage: " + ", ".join(job_store.STAGES) + "."}), 400
     if stage == "Interview":
         when, error = _interview_time(payload.get("interview_at"))
         if error:
@@ -948,6 +1022,27 @@ def api_move_stage(candidate_id):
     if before.get("stage") != stage or changed:
         inbox.stage_changed(before, data.get_job(before["job_id"]), stage, extra)
     return jsonify({"ok": True, "stage": stage, **details})
+
+
+MAX_NOTE = 2000
+
+
+@app.post("/api/applicants/<int:candidate_id>/note")
+@employer_required
+def api_applicant_note(candidate_id):
+    """The employer's private note about an applicant. The applicant never sees it."""
+    note = (request.get_json(silent=True) or {}).get("note")
+    if not isinstance(note, str):
+        return jsonify({"ok": False, "error": "Send the note as text."}), 400
+    note = note.replace("\r\n", "\n").strip()
+    if len(note) > MAX_NOTE:
+        return jsonify({"ok": False, "error": f"A note can have up to {MAX_NOTE:,} characters."}), 422
+    try:
+        saved = job_store.save_note(current_employer(), candidate_id, note)
+    except Exception as exc:
+        app.logger.error("Note not saved (%s). Has supabase/migration_018 been run?", type(exc).__name__)
+        return jsonify({"ok": False, "error": "This could not be saved right now. Please try again later."}), 503
+    return (jsonify({"ok": True, "note": note}), 200) if saved else (jsonify({"ok": False, "error": "Applicant not found."}), 404)
 
 
 def _long_text(value, limit):
@@ -1000,6 +1095,7 @@ def _admin_reason():
 @app.post("/api/admin/jobs/<int:job_id>/moderate")
 def api_moderate(job_id):
     admin_auth.require_admin()
+    payments.guard_json()
     action = v.text(request.get_json(silent=True) or {}, "action")
     job = data.get_job(job_id)
     if not job:
@@ -1123,8 +1219,8 @@ def api_delete_employer_account():
     """Permanently delete employer account, company, and all jobs."""
     if not _delete_confirmed():
         return CONFIRM_DELETE
-    emp = current_employer()
-    company = (current_company() or {}).get("name", "")
+    emp = employer_auth.current_login()                 # a colleague deletes only their own access
+    company = (current_company() or {}).get("name", "") if employer_auth.is_owner() else "Team member"
     ok, msg = job_store.delete_employer_account(emp["id"])
     if not ok:
         return jsonify({"ok": False, "error": msg}), 500
@@ -1198,16 +1294,17 @@ def api_admin_delete_user(user_type, user_id):
     """Admin endpoint to delete any seeker or employer account."""
     admin_auth.require_admin()
     company = (db.get_company(user_id) or {}).get("name", "") if user_type == "employer" else ""
-    employer = db.get_employer(user_id) if user_type == "employer" else None
+    account = {"employer": db.get_employer, "seeker": store.get_seeker}.get(user_type, lambda _: None)(user_id)
     ok, msg = job_store.admin_delete_user(user_type, user_id)
     if ok:
         job_store.log_deletion(user_type, user_id, "admin", detail=company)
-        if employer and not employer.get("is_demo"):        # the notifications are gone with the account: only an email is left
+        if account and not account.get("is_demo"):        # the notifications are gone with the account: only an email is left
             reason = _admin_reason()
             support = site_content.values("contact")["support_email"]
             auth_common.in_background(
-                auth_common.email_with_retry, employer["email"], "Your JOBFLEX account was deleted",
-                "Hello,\n\nJOBFLEX deleted your employer account with its jobs and applications."
+                auth_common.email_with_retry, account["email"], "Your JOBFLEX account was deleted",
+                "Hello,\n\nJOBFLEX deleted your " + ("employer account with its jobs and applications." if user_type == "employer"
+                                                     else "job seeker account with its profile and applications.")
                 + (f"\n\nReason: {reason}" if reason else "") + f"\n\nQuestions? Write to {support}.")
     return jsonify({"ok": ok, "message": msg}), 200 if ok else 400
 
@@ -1314,6 +1411,24 @@ def admin_emergency_reset_command(email):
                                        exclude=target["id"])
         click.echo("\nSingle-use re-enrollment link (valid 1 hour - open it on the admin's own device):")
         click.echo(admin_auth.invite_url(token))
+
+
+@app.cli.command("two-step-off")
+@click.option("--email", prompt=True, help="Email of the job seeker or employer who lost their phone AND recovery codes")
+def two_step_off_command(email):
+    """Turn off two-step login for one person. Check first that they are really the owner of the account."""
+    email, found = v.normalise_email(email), False
+    with _cli_request_context():
+        for role, row in (("seeker", store.get_seeker_by_email(email)), ("employer", db.get_employer_by_email(email))):
+            if row and two_step.enabled(row):
+                two_step.turn_off(role, row["id"])
+                found = True
+        if not found:
+            raise click.ClickException("No account with this email uses two-step login.")
+        db.end_sessions(email)
+        auth_common.send_email(email, "Two-step login is off", "Hello,\n\ntwo-step login was turned off for your JOBFLEX "
+                               "account by our team, because you asked for it.\n\nIf this was not you, contact us now.")
+    click.echo("Two-step login is off. The person can log in with their password.")
 
 
 # Optional: auto-create the demo employer on boot (handy on hosts with an ephemeral database).

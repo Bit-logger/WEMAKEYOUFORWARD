@@ -85,7 +85,7 @@ def location_scope():
 
 
 def set_location_scope(scope):
-    scope = (scope or "").upper()
+    scope = scope.upper() if isinstance(scope, str) else ""
     if scope not in SCOPES:
         return False, "Unknown scope."
     return set("location_scope", scope)

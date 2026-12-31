@@ -141,7 +141,7 @@ def new_recovery_codes(count=10):
 
 
 def normalise_code(code):
-    return "".join(ch for ch in str(code or "").lower() if ch.isalnum())
+    return "".join(ch for ch in code.lower() if ch.isalnum()) if isinstance(code, str) else ""
 
 
 def check_recovery_code(code_hash, code):

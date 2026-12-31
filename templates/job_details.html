@@ -4,7 +4,7 @@
 {% block content %}
 
 <div class="max-w-7xl mx-auto px-5 md:px-8 py-6 md:py-10">
-  <a href="{{ url_for('jobs') }}" class="inline-flex items-center gap-1.5 text-sm text-cream/60 hover:text-mint mb-5 transition-colors"><i data-lucide="arrow-left" class="w-4 h-4"></i>Back to search</a>
+  <a href="{{ url_for('jobs') }}" class="inline-flex items-center gap-1.5 text-sm text-cream/65 hover:text-mint mb-5 transition-colors"><i data-lucide="arrow-left" class="w-4 h-4"></i>Back to search</a>
 
   <div class="grid lg:grid-cols-[1fr_340px] gap-8">
     <div class="min-w-0">
@@ -16,14 +16,14 @@
       <!-- Header card -->
       <div class="card p-6 md:p-8 mb-6">
         <div class="flex items-start gap-4">
-          <span class="w-14 h-14 rounded-2xl flex items-center justify-center text-white text-lg font-bold shrink-0" {{ ('style="background:' ~ job.company_color ~ '"')|safe }}>{{ job.company_initials }}</span>
+          <span class="w-14 h-14 rounded-2xl flex items-center justify-center text-white text-lg font-bold shrink-0" data-bg="{{ job.company_color }}">{{ job|company_mark }}</span>
           <div class="flex-1 min-w-0">
             <div class="flex flex-wrap gap-1.5 mb-2">
               {% if job.featured %}<span class="chip chip-indigo">Featured</span>{% endif %}
               {% if job.urgent %}<span class="chip chip-rose">Urgent hire</span>{% endif %}
             </div>
             <h1 class="font-display text-2xl md:text-3xl font-bold text-navy tracking-tight">{{ job.title }}</h1>
-            <p class="text-ink/60 mt-1">{% if job.status == 'Approved' %}<a class="hover:text-indigo" href="{{ url_for('company_jobs', slug=job.company|company_key) }}">{{ job.company }}</a>{% else %}{{ job.company }}{% endif %}{% if rating %} · <a class="hover:text-indigo whitespace-nowrap" href="{{ url_for('company_jobs', slug=job.company|company_key) }}#reviews">★ {{ rating.average }} ({{ rating.count }} review{{ '' if rating.count == 1 else 's' }})</a>{% endif %}</p>
+            <p class="text-ink/60 mt-1 nx-company-line">{% if job.status == 'Approved' %}<a class="hover:text-indigo" href="{{ url_for('company_jobs', slug=job.company|company_key) }}">{{ job.company }}</a>{% else %}{{ job.company }}{% endif %}{% if rating %} · <a class="hover:text-indigo whitespace-nowrap" href="{{ url_for('company_jobs', slug=job.company|company_key) }}#reviews">★ {{ rating.average }} ({{ rating.count }} review{{ '' if rating.count == 1 else 's' }})</a>{% endif %}</p>
             <div class="flex flex-wrap gap-x-5 gap-y-2 mt-4 text-sm text-ink/60">
               <span class="flex items-center gap-1.5"><i data-lucide="map-pin" class="w-4 h-4"></i>{{ job.location }}</span>
               <span class="flex items-center gap-1.5"><i data-lucide="clock" class="w-4 h-4"></i>{{ job.type }} · {{ job.mode }}</span>
@@ -91,10 +91,12 @@
       </div>
 
       {% endif %}
-      {% if job.about_company %}
+      {% set about = job.about_company or job.company_about %}
+      {% if about or job.company_website %}
       <div class="card p-6 md:p-8">
         <h2 class="font-display font-semibold text-lg text-navy mb-3">About {{ job.company }}</h2>
-        <p class="text-sm text-ink/70 leading-relaxed whitespace-pre-line">{{ job.about_company }}</p>
+        <p class="text-sm text-ink/70 leading-relaxed whitespace-pre-line break-words">{{ about }}</p>
+        {% if job.company_website %}<p class="text-sm mt-3"><a class="nx-link break-words" href="{{ job.company_website }}" target="_blank" rel="noopener nofollow ugc">{{ job.company_website|replace('https://', '')|replace('http://', '')|trim('/') }}</a></p>{% endif %}
       </div>
       {% endif %}
     </div>
@@ -119,7 +121,7 @@
         <div class="flex flex-col gap-3">
           {% for s in similar %}
           <a href="{{ url_for('job_details', job_id=s.id) }}" class="flex items-start gap-3 group">
-            <span class="w-9 h-9 rounded-lg flex items-center justify-center text-white text-xs font-bold shrink-0" {{ ('style="background:' ~ s.company_color ~ '"')|safe }}>{{ s.company_initials }}</span>
+            <span class="w-9 h-9 rounded-lg flex items-center justify-center text-white text-xs font-bold shrink-0" data-bg="{{ s.company_color }}">{{ s|company_mark }}</span>
             <div class="min-w-0">
               <p class="text-sm font-medium text-navy group-hover:text-indigo truncate">{{ s.title }}</p>
               <p class="text-xs text-ink/50">{{ s.location }}</p>
@@ -133,9 +135,9 @@
 
       {% if demo_role != 'employer' and job.status == 'Approved' %}
       {% if seeker_user %}
-      <button type="button" class="btn btn-ghost btn-sm text-cream/60" data-open-modal="report-modal"><i data-lucide="flag" class="w-4 h-4"></i>Report this job</button>
+      <button type="button" class="btn btn-ghost btn-sm text-cream/65" data-open-modal="report-modal"><i data-lucide="flag" class="w-4 h-4"></i>Report this job</button>
       {% else %}
-      <a class="btn btn-ghost btn-sm text-cream/60" href="{{ url_for('seeker.login', next=request.path) }}"><i data-lucide="flag" class="w-4 h-4"></i>Report this job</a>
+      <a class="btn btn-ghost btn-sm text-cream/65" href="{{ url_for('seeker.login', next=request.path) }}"><i data-lucide="flag" class="w-4 h-4"></i>Report this job</a>
       {% endif %}
       {% endif %}
     </div>

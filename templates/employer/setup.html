@@ -10,7 +10,7 @@
 {{ flashes() }}
 {{ form_error(errors) }}
 
-<form method="post" action="{{ url_for('employer.setup') }}" data-auth-form data-setup-form>
+<form method="post" action="{{ url_for('employer.setup') }}" enctype="multipart/form-data" data-auth-form data-setup-form>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
 
@@ -33,6 +33,23 @@
     {{ text_field('abn', 'Business registration number', values.abn, errors, placeholder='ABN, EIN, GSTIN, Company no. ...', required=false, optional=true, maxlength=40, hint='Optional. Australian companies: enter your 11-digit ABN. Elsewhere: your company or tax registration number.') }}
   </div>
 
+  <div class="nx-section"><span class="icon-badge icon-badge-amber w-8 h-8"><i data-lucide="image" class="w-4 h-4"></i></span><h2>What job seekers see</h2></div>
+  <div class="nx-field">
+    <label class="nx-label" for="logo">Company logo <span class="nx-opt">(Optional)</span></label>
+    <div class="flex items-center gap-4">
+      {% if logo %}<span class="w-14 h-14 rounded-xl overflow-hidden shrink-0"><img class="jf-logo" src="{{ logo }}" alt="Your logo now"></span>{% endif %}
+      <input class="nx-input flex-1 min-w-0" id="logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="logo-error logo-hint" {% if errors.get('logo') %}aria-invalid="true"{% endif %}>
+    </div>
+    {{ field_error(errors, 'logo') }}
+    <p class="nx-hint" id="logo-hint">PNG, JPG or WebP, at most 1 MB. A square picture looks best.</p>
+    {% if logo %}<label class="nx-radio mt-2"><input type="checkbox" name="remove_logo" value="1"> Remove the logo</label>{% endif %}
+  </div>
+  <div class="nx-field">
+    <label class="nx-label" for="about">About the company <span class="nx-opt">(Optional)</span></label>
+    <textarea class="nx-input" id="about" name="about" rows="5" maxlength="{{ max_about }}" placeholder="What you do, and why people like working with you">{{ values.about }}</textarea>
+  </div>
+  {{ text_field('website', 'Website', values.website, errors, placeholder='www.company.com', autocomplete='url', inputmode='url', required=false, optional=true, maxlength=200) }}
+
   <div class="nx-section"><span class="icon-badge icon-badge-mint w-8 h-8"><i data-lucide="user-round" class="w-4 h-4"></i></span><h2>Primary contact person</h2></div>
   <div class="grid sm:grid-cols-2 gap-x-4">
     {{ text_field('contact_first', 'First name', values.contact_first, errors, placeholder='e.g. John', autocomplete='given-name') }}
@@ -43,7 +60,7 @@
     <label class="nx-label" for="phone">Contact number *</label>
     <div class="nx-phone">
       <div class="nx-select-flag">
-        <img src="https://flagcdn.com/w40/{{ values.phone_country|lower }}.png" alt="" data-flag-for="phone_country">
+        <img src="https://flagcdn.com/w40/{{ values.phone_country|lower }}.png" alt="" width="40" height="27" data-flag-for="phone_country">
         <select class="nx-input" id="phone_country" name="phone_country" data-flag-select aria-label="Country code">
           {% for c in countries %}<option value="{{ c.code }}" {% if c.code == values.phone_country %}selected{% endif %}>{{ c.name }} (+{{ c.dial }})</option>{% endfor %}
         </select>

@@ -50,7 +50,7 @@
     <div class="flex items-center justify-between gap-4 flex-wrap pb-4 border-b border-white/10">
       <div>
         <div class="flex items-center gap-2.5">
-          <span class="w-9 h-9 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 text-white flex items-center justify-center font-bold text-lg shadow-lg shadow-cyan-500/25">🎯</span>
+          <span class="w-9 h-9 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 text-white flex items-center justify-center font-bold text-lg shadow-lg shadow-cyan-500/25"><i data-lucide="target" class="w-5 h-5"></i></span>
           <h2 class="font-display text-xl md:text-2xl font-bold text-white">Target Interview Setup</h2>
         </div>
         <p class="text-xs md:text-sm text-cream/70 mt-1">Specify the target role, company requirements, and how many days you have. JOBFLEX builds a day-by-day plan for it.</p>
@@ -61,11 +61,11 @@
       <div class="grid md:grid-cols-3 gap-4">
         <div class="md:col-span-2">
           <label for="job-role" class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Target Job Role *</label>
-          <input type="text" id="job-role" name="job_role" required class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-cream/35 outline-none focus:border-cyan-400 transition-all" placeholder="e.g. Nurse, Data Engineer, Store Manager" value="{{ plan.job_role if plan else profile.headline }}">
+          <input type="text" id="job-role" name="job_role" required class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-cream/65 outline-none focus:border-cyan-400 transition-all" placeholder="e.g. Nurse, Data Engineer, Store Manager" value="{{ plan.job_role if plan else profile.headline }}">
         </div>
         <div>
           <label for="target-days" class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Target Preparation Days</label>
-          <select id="target-days" name="target_days" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-cyan-400">
+          <select id="target-days" name="target_days" class="nx-pick w-full bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-cyan-400">
             {% for d in [3, 5, 7, 10, 14, 21, 30] %}
             <option value="{{ d }}" {% if (plan.total_days if plan else 7) == d %}selected{% endif %}>{{ d }} Days {% if d == 3 %}(Crash Prep){% elif d == 7 %}(Recommended 1-Week){% elif d == 14 %}(2-Week Deep Dive){% endif %}</option>
             {% endfor %}
@@ -75,19 +75,20 @@
 
       <div class="grid md:grid-cols-2 gap-4">
         <div>
-          <label for="job-description" class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Job Description & Responsibilities</label>
-          <textarea id="job-description" name="job_description" rows="3" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl p-3 text-xs text-white placeholder:text-cream/35 outline-none focus:border-cyan-400" placeholder="Paste the duties from the job ad..."></textarea>
+          <label for="job-description" class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Job Description & Responsibilities <span class="normal-case font-medium tracking-normal text-cream/65">(Optional)</span></label>
+          <textarea id="job-description" name="job_description" rows="3" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl p-3 text-xs text-white placeholder:text-cream/65 outline-none focus:border-cyan-400" placeholder="Paste the duties from the job ad..."></textarea>
         </div>
         <div>
-          <label for="company-requirements" class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Company Requirements</label>
-          <textarea id="company-requirements" name="company_requirements" rows="3" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl p-3 text-xs text-white placeholder:text-cream/35 outline-none focus:border-cyan-400" placeholder="Paste the skills and experience the company asks for..."></textarea>
+          <label for="company-requirements" class="block text-xs font-semibold uppercase tracking-wider text-cream/80 mb-1.5">Company Requirements <span class="normal-case font-medium tracking-normal text-cream/65">(Optional)</span></label>
+          <textarea id="company-requirements" name="company_requirements" rows="3" class="w-full bg-[#060D24] border border-blue-500/30 rounded-xl p-3 text-xs text-white placeholder:text-cream/65 outline-none focus:border-cyan-400" placeholder="Paste the skills and experience the company asks for..."></textarea>
         </div>
       </div>
+      <p class="text-xs text-cream/70">You can leave these two boxes empty. The plan fits the job better when you fill them in.</p>
 
       <div class="flex items-center justify-between gap-4 pt-2 flex-wrap">
-        <p class="text-xs text-cream/60">{% if plan %}A new plan replaces your current one, with its quiz answers.{% else %}This can take up to a minute.{% endif %}</p>
+        <p class="text-xs text-cream/65">{% if plan %}A new plan replaces your current one, with its quiz answers.{% else %}This can take up to a minute.{% endif %}</p>
         <button type="submit" id="btn-generate-plan" class="btn nx-btn-glow px-6 py-3 text-sm font-bold flex items-center gap-2">
-          <span>⚡ Create my plan</span>
+          <i data-lucide="zap" class="w-4 h-4"></i> Create my plan
         </button>
       </div>
     </form>
@@ -99,9 +100,9 @@
     <div class="flex items-center justify-between gap-4 flex-wrap">
       <div>
         <h3 class="font-display text-xl font-bold text-white flex items-center gap-2">
-          <span>📅</span> Day-by-Day Preparation Plan for <span id="active-role-title" class="text-cyan-300">{{ plan.job_role }}</span>
+          <i data-lucide="calendar-days" class="w-5 h-5 text-cyan-300"></i> Day-by-Day Preparation Plan for <span id="active-role-title" class="text-cyan-300">{{ plan.job_role }}</span>
         </h3>
-        <p class="text-xs text-cream/60 mt-1" id="plan-overview-text">{{ plan.overview }}</p>
+        <p class="text-xs text-cream/65 mt-1" id="plan-overview-text">{{ plan.overview }}</p>
         {% if plan.source == 'basic' %}<p class="text-xs text-amber-200 mt-1">The AI was not available, so this plan uses our general interview lessons. Create it again later for a plan made for this role.</p>{% endif %}
       </div>
       <div class="flex items-center gap-2">
@@ -125,15 +126,15 @@
               <h4 id="active-day-heading" class="font-display text-lg font-bold text-white mt-1.5"></h4>
             </div>
             <div class="flex gap-2">
-              <button type="button" id="btn-copy-note" class="px-3 py-1.5 rounded-xl border border-white/10 hover:bg-white/5 text-xs text-cream/80 transition-colors">📋 Copy</button>
+              <button type="button" id="btn-copy-note" class="px-3 py-1.5 rounded-xl border border-white/10 hover:bg-white/5 text-xs text-cream/80 transition-colors inline-flex items-center gap-1.5"><i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy</button>
               <button type="button" data-page-action="print" class="px-3 py-1.5 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 text-xs font-bold hover:bg-cyan-500/30 transition-colors">Print or save as PDF</button>
             </div>
           </div>
 
           <!-- Handwritten Paper Lesson Container -->
           <div class="mt-4">
-            <p class="text-xs text-cream/60 mb-2 flex items-center gap-1.5 font-medium">
-              <span>✍️</span> <strong>Lesson of the day</strong>
+            <p class="text-xs text-cream/65 mb-2 flex items-center gap-1.5 font-medium">
+              <i data-lucide="pencil" class="w-3.5 h-3.5"></i> <strong>Lesson of the day</strong>
             </p>
             <div id="handwritten-paper" class="paper"></div>
           </div>
@@ -142,11 +143,11 @@
           <div class="mt-6 pt-5 border-t border-white/10">
             <div class="flex items-center justify-between gap-2 mb-3">
               <h5 class="font-display text-sm font-bold text-white flex items-center gap-2">
-                <span>🤖</span> Ask AI About This Topic
+                <i data-lucide="bot" class="w-4 h-4"></i> Ask AI About This Topic
               </h5>
             </div>
             <div class="flex gap-2">
-              <input type="text" id="ai-question-input" maxlength="1000" aria-label="Your question" class="flex-1 bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-cream/35 outline-none focus:border-cyan-400" placeholder="Ask anything about today's lesson">
+              <input type="text" id="ai-question-input" maxlength="1000" aria-label="Your question" class="flex-1 bg-[#060D24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-cream/65 outline-none focus:border-cyan-400" placeholder="Ask anything about today's lesson">
               <button type="button" id="btn-ask-ai" class="btn btn-sm btn-accent text-xs font-bold px-4">Ask AI</button>
             </div>
             <div id="ai-answer-box" class="hidden mt-3 p-4 rounded-xl bg-[#060D24] border border-cyan-400/30 text-xs text-cyan-100 whitespace-pre-wrap leading-relaxed shadow-inner">
@@ -156,7 +157,7 @@
           <!-- Mock Interview Q&A Section -->
           <div class="mt-6 pt-5 border-t border-white/10 space-y-3">
             <h5 class="font-display text-sm font-bold text-white flex items-center gap-2">
-              <span>🎤</span> Practice questions
+              <i data-lucide="mic" class="w-4 h-4"></i> Practice questions
             </h5>
             <div id="mock-qa-container" class="space-y-2.5">
             </div>
@@ -170,7 +171,7 @@
         <div class="nx-glass p-5 rounded-3xl border border-white/10" style="background:#0B1438">
           <div class="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
             <h4 class="font-display text-sm font-bold text-white flex items-center gap-2">
-              <span>🧪</span> Quiz of the day
+              <i data-lucide="list-checks" class="w-4 h-4"></i> Quiz of the day
             </h4>
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-400/20 text-cyan-300">MCQ Practice</span>
           </div>
@@ -181,7 +182,7 @@
         </div>
 
         <div class="nx-glass p-5 rounded-3xl border border-cyan-400/30" style="background:#0B1438">
-          <h4 class="font-display text-sm font-bold text-white pb-3 border-b border-white/10">📊 Your topics</h4>
+          <h4 class="font-display text-sm font-bold text-white pb-3 border-b border-white/10 flex items-center gap-2"><i data-lucide="chart-column" class="w-4 h-4"></i> Your topics</h4>
           <div id="topic-bars" class="space-y-3 mt-4 text-xs" aria-live="polite"></div>
           <button type="button" id="btn-retrain-plan" class="btn btn-block mt-4 py-2.5 text-xs font-bold bg-gradient-to-r from-amber-500 to-orange-500 text-white" hidden>Practise my weak topics first</button>
         </div>

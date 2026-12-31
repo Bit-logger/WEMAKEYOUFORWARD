@@ -12,10 +12,12 @@ from flask import g, has_app_context
 
 import au_time
 import auth_common
+import company_logo
 import cv_files
-from db import Unavailable, delete_login, get_db, schema_missing
+from db import Unavailable, delete_login, get_company, get_db, logo_url, possible_id, schema_missing
 import encryption
 import matching
+import message_files
 import profile_store
 import questions
 
@@ -31,9 +33,10 @@ JOB_COLUMNS = ("employer_id", "is_demo", "title", "company", "company_initials",
                "type", "mode", "experience", "industry", "salary_min", "salary_max", "tags", "closing_date",
                "featured", "urgent", "status", "views", "about_role", "responsibilities", "requirements",
                "benefits", "about_company", "package", "live_from", "live_until",
-               "published_at", "questions")
+               "published_at", "questions", "rejected_at")
 PAID_TIME = ("live_from", "live_until")     # columns added by migration_008_admin_control
 DEFAULT_DAYS = 30                           # one job post, unless the price the employer chose says otherwise
+WAIT_BACK = timedelta(days=2)               # waiting after a rejection costs no paid time, up to this long
 RENEW_WINDOW_DAYS = 7                       # an employer can pay for more time in the last week, or after the end
 
 
@@ -186,14 +189,34 @@ _RETRY_AFTER = 2                         # seconds; during an outage not every v
 _cache_lock = _threading.Lock()
 
 
+def _company_details():
+    """{employer_id: what the company shows about itself}. The job board works without it."""
+    try:
+        rows = _all_rows(lambda: get_db().table("companies").select("employer_id,name,logo_path,about,website").order("employer_id"))
+        return {r["employer_id"]: r for r in rows}
+    except Exception as exc:                # columns missing until migration_015 has been run
+        log.warning("Company logos not read (%s)", type(exc).__name__)
+        return {}
+
+
+def _with_company(job, companies):
+    """Add the company's logo, description and website. Not to an ad that an admin gave another company name."""
+    company = companies.get(job.get("employer_id")) or {}
+    mine = company.get("name") == job.get("company")
+    job["company_logo"] = logo_url(company.get("logo_path")) if mine else ""
+    for key in ("about", "website"):
+        job[f"company_{key}"] = company.get(key) or "" if mine else ""
+    return job
+
+
 def _load_jobs():
     try:
         rows = _all_rows(lambda: get_db().table("jobs").select("*").order("created_at", desc=True).order("id"))
         if not auth_common.demo_enabled():           # sample jobs are never shown in production
             rows = [r for r in rows if not r.get("is_demo")]
         rows.sort(key=went_live_at, reverse=True)
-        counts = _application_counts()
-        return [_shape(r, counts) for r in rows]
+        counts, companies = _application_counts(), _company_details()
+        return [_with_company(_shape(r, counts), companies) for r in rows]
     except Exception as exc:
         if not auth_common.demo_enabled():
             log.error("Supabase jobs table query failed (%s)", exc)
@@ -278,9 +301,9 @@ def jobs_for_employer(employer):
 
 
 def _write_job(values, run):
-    """run(values); again without the newest columns when a migration file (008 or 009) has not been run yet. A missing
+    """run(values); again without the newest columns when a migration file (008, 009 or 018) has not been run yet. A missing
     column must never stop a paid job."""
-    newest = [group for group in (("questions",), ("published_at",), PAID_TIME) if set(group) & set(values)]
+    newest = [group for group in (("rejected_at",), ("questions",), ("published_at",), PAID_TIME) if set(group) & set(values)]
     for left_out in (sum(some, ()) for n in range(len(newest) + 1) for some in combinations(newest, n)):
         try:
             return run({k: v for k, v in values.items() if k not in left_out})
@@ -288,7 +311,7 @@ def _write_job(values, run):
             if not schema_missing(exc):
                 raise
             error = exc
-            log.error("A column of the jobs table is missing - run the supabase/migration_008 and 009 files")
+            log.error("A column of the jobs table is missing - run the supabase/migration_008, 009 and 018 files")
     raise error
 
 
@@ -320,15 +343,38 @@ def go_live(job, days, **fields):
         closing = last_day
     if not is_live(job):                      # job alerts look for new ads; more time does not make an ad new
         fields["published_at"] = live_from
+    if status == "Approved" and job.get("rejected_at"):
+        fields["rejected_at"] = None
     update_job(job["id"], status=status, live_from=live_from, live_until=live_until, closing_date=closing, **fields)
     return status == "Approved"
 
 
+def paid_end(job):
+    """When the paid time is over, or None. It stands still from a rejection until the approval, for WAIT_BACK at most."""
+    end, rejected = au_time.parse(job.get("live_until")), au_time.parse(job.get("rejected_at"))
+    return end + min(_now() - rejected, WAIT_BACK) if end and rejected else end
+
+
+def after_rejection(job, status):
+    """What an admin's decision changes besides the status: the time of a rejection is kept, and the approval after it
+    gives the waiting time back."""
+    if status == "Rejected":
+        return {} if job.get("rejected_at") else {"rejected_at": _now().isoformat()}
+    if status != "Approved" or not job.get("rejected_at"):
+        return {}
+    values, end = {"rejected_at": None}, paid_end(job)
+    if end and end > _now():
+        values["live_until"] = end.isoformat()
+        if job.get("closing_date") == au_time.day(job["live_until"]):       # not a sooner date the employer chose
+            values["closing_date"] = au_time.day(end)
+    return values
+
+
 def set_status(job, status):
     """Admin decision. An ad that is put online without any time left gets the default number of days."""
-    values = {"status": status}
+    values = {"status": status, **after_rejection(job, status)}
     if status == "Approved" and not is_live(job):
-        end = au_time.parse(job.get("live_until"))
+        end = paid_end(job)
         if not job.get("is_demo") and not (end and end > _now()):
             values["live_from"], values["live_until"] = paid_until({}, DEFAULT_DAYS)
         values["published_at"] = job.get("published_at") or _now().isoformat()
@@ -367,12 +413,19 @@ def set_open(employer, job_id, is_open):
 def own_editable(employer, job_id):
     """This employer's job when they may change it: a draft, a posted ad, or one that an admin rejected and that they
     can correct and send again. Not while an admin is checking it or has suspended it."""
+    job = own_job(employer, job_id)
+    return job if job and job["status"] in EDITABLE else None
+
+
+def own_job(employer, job_id):
     job = get_job(job_id)
-    return job if job and job["status"] in EDITABLE and job.get("employer_id") == employer["id"] else None
+    return job if job and job.get("employer_id") == employer["id"] else None
 
 
 def is_paid(job):
-    return bool(job.get("live_until"))
+    """Paid time is left."""
+    end = paid_end(job)
+    return bool(end and end > _now())
 
 
 def form_values(job):
@@ -384,8 +437,8 @@ def form_values(job):
 
 def save_edit(employer, job, row):
     """Replace the contents of a job (own_editable). Returns its new status, or None when it was paid for, decided on or
-    deleted in the meantime. A posted ad keeps its status and its paid time. A rejected ad that was paid for goes back to
-    the admin, who alone can put it online. One that was never paid for becomes a draft again: it still has to be paid."""
+    deleted in the meantime. A posted ad keeps its status and its paid time. A rejected ad with paid time left goes back to
+    the admin, who alone can put it online. Without paid time it becomes a draft again: it has to be paid."""
     fixed = ("status", "views", "package", "featured", "urgent")
     before = "Approved" if job["status"] == EXPIRED else job["status"]          # as it is in the database
     if job["status"] in POSTED:
@@ -443,17 +496,27 @@ def delete_job(job_id, employer=None, actor=None):
     if employer and not _owns(employer, job):
         return False, "You do not have permission to delete this job."
     try:
-        applicants = _open_applications([job_id])
+        applicants, files = _open_applications([job_id]), _files_of([job_id])
         _close_payment_pages(job.get("employer_id"), [job_id])
         get_db().table("jobs").delete().eq("id", job_id).execute()      # with its applications and saved entries
         _invalidate()
         if actor:
             log_deletion("job", job_id, actor, employer["id"] if employer else None, f"{job['title']}, {job['company']}")
         _tell_applicants([job], applicants)
+        message_files.remove(files)
         return True, "Job deleted successfully."
     except Exception as exc:
         log.error("Failed to delete job %s: %s", job_id, exc)
         return False, "Could not delete the job. Please try again."
+
+
+def _files_of(job_ids):
+    """Files sent in the conversations about these jobs."""
+    rows = []
+    for start in range(0, len(job_ids), 200):
+        ids = job_ids[start:start + 200]
+        rows += _all_rows(lambda: get_db().table("applications").select("id").in_("job_id", ids).order("id"))
+    return message_files.paths(r["id"] for r in rows)
 
 
 def draft_row(employer, company, job):
@@ -538,9 +601,9 @@ def bulk_create_jobs(employer, company, jobs_list):
     try:
         if replace_ids:
             _close_payment_pages(employer["id"], replace_ids)
-        for old_id in replace_ids:          # unpaid drafts from an abandoned upload
-            get_db().table("jobs").delete().eq("id", old_id).eq("employer_id", employer["id"]).eq("status", "Draft").execute()
         res = get_db().table("jobs").insert(to_insert).execute()
+        for old_id in replace_ids:          # unpaid drafts from an abandoned upload; only once the new ones are stored
+            get_db().table("jobs").delete().eq("id", old_id).eq("employer_id", employer["id"]).eq("status", "Draft").execute()
         _invalidate()
     except Exception as exc:
         log.error("Bulk job insert failed (%s)", type(exc).__name__)
@@ -555,19 +618,37 @@ def bulk_create_jobs(employer, company, jobs_list):
     }
 
 
+def colleagues(employer_id=None):
+    """Employer accounts that belong to somebody else's company (team.py), of one company or of all of them."""
+    def query():
+        rows = get_db().table("employers").select("id,email,owner_id,created_at,last_login_at,email_notifications")
+        return (rows.eq("owner_id", employer_id) if employer_id else rows.gte("owner_id", 1)).order("id")
+    try:
+        return _all_rows(query)
+    except Exception as exc:
+        if not schema_missing(exc):
+            raise
+        return []                           # until migration_015 has been run
+
+
 def delete_employer_account(employer_id):
     """Permanently delete an employer, their company, jobs, and applications."""
     try:
         email = (get_db().table("employers").select("email").eq("id", employer_id).limit(1).execute().data or [{}])[0].get("email")
-        jobs = get_db().table("jobs").select("id,title,company").eq("employer_id", employer_id).execute().data or []
-        applicants = _open_applications([j["id"] for j in jobs])
+        jobs = _all_rows(lambda: get_db().table("jobs").select("id,title,company").eq("employer_id", employer_id).order("id"))
+        job_ids = [j["id"] for j in jobs]
+        applicants, files = _open_applications(job_ids), _files_of(job_ids)
+        logo, team = (get_company(employer_id) or {}).get("logo_path"), colleagues(employer_id)
         _close_payment_pages(employer_id)
-        # The company, jobs, applications, orders and notices go with it, all or nothing (ON DELETE CASCADE). The
-        # payments stay, without the account: they are JOBFLEX's own accounts.
+        # The company, its colleagues' accounts, jobs, applications and notices go with it, all or nothing (ON DELETE CASCADE).
+        # The payments and orders stay, without the account: they are JOBFLEX's own accounts.
         get_db().table("employers").delete().eq("id", employer_id).execute()
-        delete_login(email)
+        for address in [email, *(c["email"] for c in team)]:
+            delete_login(address)
+        company_logo.remove(logo)
         _invalidate()
         _tell_applicants(jobs, applicants)
+        message_files.remove(files)
         return True, "Employer account deleted."
     except Exception as exc:
         log.error("Failed to delete employer %s: %s", employer_id, exc)
@@ -612,13 +693,35 @@ def cart_full(employer, adding=1):
         return f"Your cart can hold {data.MAX_DRAFTS} unpaid jobs. Publish or delete some first."
 
 
+def cart_count(employer):
+    """For the top bar of every page, so it must not stop a page when the jobs can't be read."""
+    try:
+        return len(unpaid(employer))
+    except Unavailable:
+        return 0
+
+
 def latest_draft(employer):
     return next(iter(unpaid(employer)), None)
 
 
 # ------------------------------------------------- employer applicants --
+class ApplicantsUnavailable(Unavailable):
+    """The applicants could not be read. Never show this as "nobody applied"."""
+    message = "Your applicants can't be loaded right now. Please try again."
+
+
 def candidates_for_employer(employer):
-    """Real applications to this employer's jobs, shaped for the applicant board."""
+    try:
+        return _candidates(employer)
+    except Exception as exc:
+        log.error("Applicants could not be read (%s)", type(exc).__name__)
+        raise ApplicantsUnavailable from exc
+
+
+def _candidates(employer):
+    """Real applications to this employer's jobs, shaped for the applicant board. What the person has not filled in
+    stays empty: the values of the job are never shown as if they were the applicant's."""
     my_jobs = {j["id"]: j for j in jobs_for_employer(employer)}
     if not my_jobs:
         return []
@@ -645,12 +748,12 @@ def candidates_for_employer(employer):
             "job_title": job["title"],
             "name": name,
             "email": person.get("email", ""),
-            "title": prof.get("headline") or job["title"],
+            "title": prof.get("headline") or "",
             "location": prof.get("location", ""),
             "experience": f"{len(exp_rows)} role{'s' if len(exp_rows) != 1 else ''} listed" if exp_rows
-                          else ("No experience yet" if prof.get("no_experience") else job["experience"]),
-            "skills": skills[:6] or job["tags"][:3],
-            "applied_date": str(a.get("applied_at") or "")[:10],
+                          else ("No experience yet" if prof.get("no_experience") else ""),
+            "skills": skills[:6],
+            "applied_date": au_time.day(a.get("applied_at")),
             "stage": a.get("stage") or "New",
             "cover_note": a.get("cover_note", ""),
             "answers": a.get("answers") or [],
@@ -658,6 +761,10 @@ def candidates_for_employer(employer):
             "interview_at": a.get("interview_at") or "",
             "interview_details": a.get("interview_details") or "",
             "feedback": a.get("feedback") or "",
+            "note": a.get("employer_note") or "",
+            "history": [{k: r.get(k) or "" for k in ("title", "company", "start", "end")} for r in exp_rows],
+            "education": [{k: r.get(k) or "" for k in ("qualification", "institution", "year")}
+                          for r in _as_list(prof.get("education"))],
             "has_cv": a["seeker_id"] in with_cv,
             "match": matching.score_job(job, prof)[0] if prof else 0,
             "avatar_initials": "".join(p[0] for p in name.split()[:2]).upper() or "?",
@@ -667,9 +774,29 @@ def candidates_for_employer(employer):
 
 def applicant_for_employer(employer, application_id):
     """The application row if it belongs to one of this employer's jobs, else None."""
+    if not possible_id(application_id):
+        return None
     rows = get_db().table("applications").select("*").eq("id", application_id).limit(1).execute().data or []
     job = get_job(rows[0]["job_id"]) if rows else None
     return rows[0] if job and _owns(employer, job) else None
+
+
+def find_applicants(candidates, words="", job_id=None, stage=""):
+    """The applicants whose name, email, headline, place, skills or job contain every word that was typed."""
+    words = str(words or "").lower().split()
+    def fits(c):
+        text = " ".join([c["name"], c["email"], c["title"], c["location"], c["job_title"], *map(str, c["skills"])]).lower()
+        return all(w in text for w in words)
+    return [c for c in candidates if (not job_id or c["job_id"] == job_id) and (not stage or c["stage"] == stage) and fits(c)]
+
+
+def save_note(employer, application_id, note):
+    """The employer's private note. False when the application is not theirs."""
+    if not applicant_for_employer(employer, application_id):
+        return False
+    get_db().table("applications").update(encryption.encrypt_row("applications", {"employer_note": note})) \
+        .eq("id", application_id).execute()
+    return True
 
 
 def move_stage(employer, application_id, new_stage, **details):
@@ -691,16 +818,71 @@ def move_stage(employer, application_id, new_stage, **details):
 
 # --------------------------------------------------------------- orders --
 def record_order(employer_id, job_id, package, payment_session=None):
-    """payment_session: the Stripe session that paid for it, so that the invoice can show a refund."""
+    """One line per paid job: what the invoice shows, also when the job or the price is changed or deleted later.
+    payment_session: the Stripe session that paid for it, so that the invoice can show a refund."""
     row = {"employer_id": employer_id, "job_id": job_id, "package": package["id"], "amount": package["price"]}
-    orders = get_db().table("job_orders")
+    linked = {**row, "days": package.get("days"), "payment_session": payment_session}
+    full = {**linked, "job_title": (get_job(job_id) or {}).get("title")}
+    for values in (full, linked, row):              # fewer columns until migration_018 / migration_013 have been run
+        try:
+            return get_db().table("job_orders").insert(values).execute()
+        except Exception as exc:
+            if not schema_missing(exc) or values is row:
+                raise
+            log.error("Order saved without all its details - run supabase/migration_013 and migration_018")
+
+
+def refund_orders(session_id, back, total):
+    """Share a refund of `back` out of `total` dollars over the orders of this payment, exact to the cent."""
     try:
-        orders.insert({**row, "days": package.get("days"), "payment_session": payment_session}).execute()
+        rows = _all_rows(lambda: get_db().table("job_orders").select("id,amount").eq("payment_session", session_id).order("id"))
+        left, due = round(back * 100), round(total * 100)
+        for r in rows:
+            cents = round(float(r["amount"]) * 100)
+            share = min(cents, -(-left * cents // due)) if due > 0 else 0
+            left, due = left - share, due - cents
+            get_db().table("job_orders").update({"refunded_amount": share / 100}).eq("id", r["id"]).execute()
     except Exception as exc:
         if not schema_missing(exc):
             raise
-        log.error("Order saved without its payment - run supabase/migration_013_order_payment.sql")
-        get_db().table("job_orders").insert(row).execute()
+        log.error("Refund not counted in the revenue - run supabase/migration_018_modules_9_to_16.sql")
+
+
+def end_refunded(session_id):
+    """This payment was refunded in full: its days no longer count. A job without other paid time goes offline, and the
+    employer can pay for it again. Returns how many jobs went offline."""
+    def orders(column, values):
+        return _all_rows(lambda: get_db().table("job_orders").select("id,job_id,days,created_at,payment_session")
+                         .in_(column, values).order("id"))
+    try:
+        ids = sorted({o["job_id"] for o in orders("payment_session", [session_id]) if o["job_id"]})
+        lines = orders("job_id", ids) if ids else []
+    except Exception as exc:
+        if not schema_missing(exc):
+            raise
+        log.error("Refunded job left online - run supabase/migration_013_order_payment.sql")
+        return 0
+    others = sorted({o["payment_session"] for o in lines if o["payment_session"]} - {session_id})
+    gone = {session_id}
+    if others:
+        gone |= {p["stripe_session_id"] for p in get_db().table("payments").select("stripe_session_id")
+                 .in_("stripe_session_id", others).eq("status", "refunded").execute().data or []}
+    refresh()                                        # it may have been published on another server
+    now, offline = _now(), 0
+    for job in filter(None, map(get_job, ids)):
+        paid_to = None                               # the end of the time that other payments still cover
+        for o in lines:
+            if o["job_id"] == job["id"] and o["payment_session"] not in gone:
+                bought = _parse_ts(o["created_at"])
+                paid_to = max(paid_to or bought, bought) + timedelta(days=o["days"] or DEFAULT_DAYS)
+        new_end, old_end = max(paid_to or now, now), job.get("live_until") or job.get("ends_at")
+        if not old_end or _parse_ts(old_end) <= new_end:
+            continue
+        fields = {"live_until": new_end.isoformat()}
+        if new_end == now and job["status"] in POSTED:      # an ad that an admin stopped keeps that status
+            fields["status"], offline = "Closed", offline + 1
+        update_job(job["id"], **fields)
+    return offline
 
 
 def ordered_since(job_ids, since):
@@ -710,7 +892,16 @@ def ordered_since(job_ids, since):
 
 
 def _orders_since(day):
-    return _all_rows(lambda: get_db().table("job_orders").select("id,amount,created_at").gte("created_at", day).order("id"))
+    """Orders with "amount" = what was kept after refunds."""
+    def read(columns):
+        return _all_rows(lambda: get_db().table("job_orders").select(columns).gte("created_at", day).order("id"))
+    try:
+        rows = read("id,amount,refunded_amount,created_at")
+    except Exception as exc:
+        if not schema_missing(exc):
+            raise
+        rows = read("id,amount,created_at")
+    return [{**r, "amount": float(r.get("amount") or 0) - float(r.get("refunded_amount") or 0)} for r in rows]
 
 
 # -------------------------------------------------------- admin / stats --
@@ -719,8 +910,9 @@ def platform_stats():
     # Let the database count rows instead of downloading every id.
     seekers = db.table("seekers").select("id", count="exact", head=True).execute().count or 0
     employers = db.table("employers").select("id", count="exact", head=True).execute().count or 0
+    companies = employers - len(colleagues())
     orders = _orders_since(au_time.month_start())
-    return {"total_users": seekers + employers, "employers": employers,
+    return {"total_users": seekers + employers, "employers": companies,
             "revenue_month": int(sum(float(o.get("amount") or 0) for o in orders))}
 
 
@@ -835,6 +1027,8 @@ def delete_application(application_id, employer=None, admin=False):
     - employer: allowed only if the application belongs to one of that employer's jobs
     - admin:    allowed for any application
     Returns (ok, message)."""
+    if not possible_id(application_id):
+        return False, "Application not found."
     try:
         rows = get_db().table("applications").select("id,job_id,seeker_id,status").eq("id", application_id).limit(1).execute().data or []
         if not rows:
@@ -846,7 +1040,9 @@ def delete_application(application_id, employer=None, admin=False):
                 return False, "Not allowed."
             if not job or not _owns(employer, job):
                 return False, "You do not have permission to delete this application."
+        files = message_files.paths([application_id])
         get_db().table("applications").delete().eq("id", application_id).execute()
+        message_files.remove(files)
         log_deletion("application", application_id, "admin" if admin else "employer", None if admin else employer["id"],
                      f"job {app_row['job_id']} seeker {app_row['seeker_id']}")
         if job and app_row["status"] not in ANSWERED:
@@ -873,7 +1069,7 @@ def admin_applications(limit=60):
             p, j = names.get(a["seeker_id"], {}), titles.get(a["job_id"], {})
             out.append({"id": a["id"], "seeker_id": a["seeker_id"], "seeker": (p.get("full_name") or "").strip() or p.get("email", "Seeker"),
                         "email": p.get("email", ""), "job": j.get("title", f"Job #{a['job_id']}"), "company": j.get("company", ""),
-                        "status": a.get("stage") or a.get("status") or "", "applied": str(a.get("applied_at") or "")[:10]})
+                        "status": a.get("stage") or a.get("status") or "", "applied": au_time.day(a.get("applied_at"))})
         return out
     except Exception as exc:
         log.warning("admin_applications failed: %s", exc)

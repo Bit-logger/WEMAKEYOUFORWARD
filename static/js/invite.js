@@ -10,7 +10,7 @@
     return node;
   };
 
-  const note = (text) => box.replaceChildren(el('p', 'text-xs text-cream/55', text));
+  const note = (text) => box.replaceChildren(el('p', 'text-xs text-cream/65', text));
 
   async function invite(candidate, button) {
     button.disabled = true;
@@ -34,7 +34,7 @@
     top.append(el('span', 'nx-avatar', c.initials));
     const who = el('div', 'min-w-0 flex-1');
     who.append(el('p', 'text-sm font-semibold text-white truncate', c.name),
-      el('p', 'text-[11px] text-cream/55 truncate', [c.headline, c.location].filter(Boolean).join(' · ')));
+      el('p', 'text-[11px] text-cream/65 truncate', [c.headline, c.location].filter(Boolean).join(' · ')));
     top.append(who, el('span', 'text-[10px] px-2 py-0.5 rounded-full bg-mint/15 text-mint font-bold shrink-0 whitespace-nowrap', `${c.score}% Match`));
     const skills = el('div', 'flex flex-wrap gap-1.5 mt-3');
     c.matched.forEach((s) => skills.append(el('span', 'px-2 py-0.5 rounded-md text-[10.5px] bg-mint/15 text-mint', s)));

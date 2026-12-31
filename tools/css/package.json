@@ -1,8 +1,9 @@
 {
   "name": "jobflex-css-build",
   "private": true,
-  "description": "Build-time only: makes static/css/tailwind.css and static/js/vendor/lucide-0.468.0.min.js. Never deployed. See docs/FRONTEND_ASSETS.md.",
+  "description": "Build-time only: makes static/css/tailwind.css and static/js/icons.js. Never deployed. See docs/FRONTEND_ASSETS.md.",
   "scripts": {
+    "icons": "node icons.mjs",
     "build": "tailwindcss -c tailwind.config.js -i input.css -o ../../static/css/tailwind.css --minify"
   },
   "devDependencies": {

@@ -173,7 +173,8 @@ def _fallback(role, message, ctx, jobs):
     if re.search(r"pric|package|cost|boost|featured", t):
         return _job_prices() + " Your invoices are under **Billing**."
     if re.search(r"applicant|candidate|shortlist|hire|pipeline", t):
-        return (f"You have {ctx.get('applicants', 0)} applicant(s). Open **Applicants** to move people through New, Shortlisted, Interview, Offer and Hired. "
+        count = f"You have {ctx['applicants']} applicant(s). " if "applicants" in ctx else ""      # not known: say nothing
+        return (count + "Open **Applicants** to move people through New, Shortlisted, Interview, Offer and Hired. "
                 "They are told about each change. Use **Message** to write to someone.")
     if re.search(r"tip|better|improve|description|ad\b", t):
         return ("Better job ads: a clear title (no jargon), salary range, 4-6 concrete responsibilities, must-have vs nice-to-have skills, "

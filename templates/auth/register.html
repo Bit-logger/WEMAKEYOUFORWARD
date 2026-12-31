@@ -15,6 +15,7 @@
   {% endif %}
   {{ text_field('email', 'Email address', email, errors, type='email', placeholder='you@example.com' if cfg.ask_name else 'you@company.com', autocomplete='email', icon='mail') }}
   {{ password_field('password', 'Password', errors, placeholder='Create a password', autocomplete='new-password', hint='At least 8 characters, with a letter and a number.') }}
+  {{ password_field('password_confirm', 'Confirm password', errors, placeholder='Same password again', autocomplete='new-password', same_as='password') }}
   <button type="submit" class="btn btn-accent btn-block mt-6"><span class="btn-label">Register</span><i data-lucide="arrow-right" class="w-4 h-4"></i></button>
 </form>
 

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "seeker/_macros.html" import page_head with context %}
+{% from "_pager.html" import pager %}
 {% block title %}Saved Roles — JOBFLEX{% endblock %}
 
 {% block content %}
@@ -11,7 +12,7 @@
     <ul class="space-y-3">
       {% for j in saved_jobs %}
       <li class="bg-white rounded-2xl border border-grey-line p-4 md:p-5 flex gap-4">
-        <span class="w-12 h-12 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" data-bg="{{ j.company_color }}">{{ j.company_initials }}</span>
+        <span class="w-12 h-12 rounded-xl flex items-center justify-center text-white text-sm font-bold shrink-0" data-bg="{{ j.company_color }}">{{ j|company_mark }}</span>
         <div class="min-w-0 flex-1">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
@@ -31,8 +32,9 @@
       </li>
       {% endfor %}
     </ul>
+    {{ pager(page, pages) }}
     {% else %}
-    <div class="bg-white/70 rounded-2xl p-10 text-center">
+    <div class="p-10 text-center">
       <i data-lucide="bookmark" class="w-8 h-8 mx-auto mb-3 text-grey"></i>
       <p class="font-display font-semibold text-navy">No saved roles yet</p>
       <p class="text-sm text-ink/60 mt-1 max-w-sm mx-auto">Explore open jobs and bookmark roles you are interested in applying to later.</p>

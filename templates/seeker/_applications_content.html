@@ -1,3 +1,4 @@
+{% from "_pager.html" import pager %}
 {# One place for the words, icons and colours of every application status. #}
 {% set looks = {
   'Applied': ('applied', 'Applied', 'Applied', 'Application sent', 'The employer has not answered yet', 'file-check-2'),
@@ -39,15 +40,15 @@
             <a href="{{ url_for('seeker.applications', status=st) }}" class="nx-apps-tab {{ 'is-active' if active == st else '' }}">{{ looks[st][1] }} ({{ counts[st] }})</a>
             {% endfor %}
           </div>
-          <label class="nx-apps-search"><i data-lucide="search"></i><input type="search" placeholder="Search your applications..." aria-label="Search your applications" data-application-search></label>
+          <form class="nx-apps-search" role="search">{% if active %}<input type="hidden" name="status" value="{{ active }}">{% endif %}<i data-lucide="search"></i><input type="search" name="q" value="{{ query }}" maxlength="100" placeholder="Search, then press Enter" aria-label="Search your applications"></form>
         </div>
 
         <div class="nx-apps-rows" data-app-rows>
           {% for a in apps %}
             {% set category, _tab, chip, title, note, icon = looks.get(a.status, looks['Applied']) %}
             {% set details = a.interview_details if a.status == 'Interview' else (a.feedback if a.status == 'Rejected' else '') %}
-            <article class="nx-app-row" id="application-{{ a.id }}" data-app-row data-search-text="{{ (a.job.company ~ ' ' ~ a.job.title ~ ' ' ~ chip ~ ' ' ~ a.job.location)|lower }}">
-              <div class="nx-app-company-mark" data-company-color="{{ a.job.company_color }}" aria-hidden="true">{{ a.job.company_initials }}</div>
+            <article class="nx-app-row" id="application-{{ a.id }}">
+              <div class="nx-app-company-mark" data-company-color="{{ a.job.company_color }}" aria-hidden="true">{{ a.job|company_mark }}</div>
               <div class="nx-app-job-info">
                 <a href="{{ url_for('job_details', job_id=a.job.id) }}" class="nx-app-job-title">{{ a.job.company }}</a>
                 <p class="nx-app-job-role">{{ a.job.title }}{% if a.job.over %} (closed){% endif %}</p>
@@ -65,7 +66,7 @@
                     <a href="{{ url_for('inbox.conversation', role='seeker', application_id=a.id) }}">Message the employer</a>
                     <a href="{{ url_for('job_details', job_id=a.job.id) }}">See the job</a>
                     <a href="{{ url_for('company_jobs', slug=a.job.company|company_key) }}#reviews">Review the company</a>
-                    <button type="button" class="nx-app-remove" data-remove="{{ a.id }}"><i data-lucide="trash-2"></i>Withdraw application</button>
+                    {% if a.status != 'Rejected' %}<button type="button" class="nx-app-remove" data-remove="{{ a.id }}"><i data-lucide="trash-2"></i>Withdraw application</button>{% endif %}
                   </div>
                 </div>
               </div>
@@ -74,11 +75,11 @@
               {% endif %}
             </article>
           {% endfor %}
-          <div class="nx-apps-no-results" data-no-results hidden>
-            <i data-lucide="search-x"></i><strong>No applications found</strong><span>Try another search or choose a different filter.</span>
-          </div>
         </div>
-        {% if not apps %}
+        {{ pager(page, pages, keep) }}
+        {% if not apps and query %}
+          <div class="nx-apps-empty-state"><i data-lucide="search-x"></i><h2>Nothing found for "{{ query }}"</h2><p>Search for a company, a job title or a place.</p><a href="{{ url_for('seeker.applications', status=active) }}" class="nx-apps-empty-button">Show all <i data-lucide="arrow-right"></i></a></div>
+        {% elif not apps %}
           <div class="nx-apps-empty-state"><i data-lucide="inbox"></i><h2>{% if total %}Nothing under "{{ looks[active][1] }}"{% else %}You haven't applied to any jobs yet{% endif %}</h2><p>Find a role you like and apply in a couple of clicks.</p><a href="{{ url_for('jobs') }}" class="nx-apps-empty-button">Discover jobs <i data-lucide="arrow-right"></i></a></div>
         {% endif %}
       </section>
@@ -99,14 +100,14 @@
         <section class="nx-apps-panel nx-upcoming-panel">
           <div class="nx-apps-panel-heading"><h2>Upcoming Interviews</h2><a href="{{ url_for('seeker.applications', status='Interview') }}">View all <i data-lucide="arrow-right"></i></a></div>
           {% for a in upcoming[:3] %}
-          <a href="{{ url_for('inbox.conversation', role='seeker', application_id=a.id) }}" class="nx-upcoming-item"><span class="nx-upcoming-logo">{{ a.job.company_initials }}</span><div><strong>{{ a.job.company }}</strong><span>{{ a.job.title }}</span></div><div class="nx-upcoming-date"><i data-lucide="calendar-days"></i><span>{% if a.interview_at %}<time data-local datetime="{{ a.interview_at }}">{{ a.interview_at[:16]|replace('T', ' ') }} UTC</time>{% else %}To be confirmed{% endif %}</span></div><i data-lucide="chevron-right" class="nx-upcoming-arrow"></i></a>
+          <a href="{{ url_for('inbox.conversation', role='seeker', application_id=a.id) }}" class="nx-upcoming-item"><span class="nx-upcoming-logo">{{ a.job|company_mark }}</span><div><strong>{{ a.job.company }}</strong><span>{{ a.job.title }}</span></div><div class="nx-upcoming-date"><i data-lucide="calendar-days"></i><span>{% if a.interview_at %}<time data-local datetime="{{ a.interview_at }}">{{ a.interview_at[:16]|replace('T', ' ') }} UTC</time>{% else %}To be confirmed{% endif %}</span></div><i data-lucide="chevron-right" class="nx-upcoming-arrow"></i></a>
           {% else %}
-          <p class="nx-upcoming-empty">No upcoming interviews.</p>
+          <p class="nx-upcoming-empty">Interviews that an employer offers you appear here. <a class="nx-link" href="{{ url_for('seeker.interview_practice') }}">Practise for one</a></p>
           {% endfor %}
         </section>
 
         <section class="nx-apps-tips-panel">
-          <div class="nx-apps-tips-heading"><span>💡</span><h2>Tips for Better Applications</h2><i data-lucide="info"></i></div>
+          <div class="nx-apps-tips-heading"><i data-lucide="lightbulb"></i><h2>Tips for Better Applications</h2></div>
           <ul><li>Keep your resume tailored to each role.</li><li>Use the words of the job description where they are true for you.</li><li>Follow up after 1–2 weeks.</li><li>Practise interview questions.</li></ul>
           <a href="{{ url_for('career_resources') }}" class="nx-apps-tips-button">View More Tips <i data-lucide="arrow-right"></i></a>
         </section>

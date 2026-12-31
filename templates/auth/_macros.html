@@ -39,13 +39,14 @@
 </div>
 {% endmacro %}
 
-{% macro password_field(name, label, errors={}, placeholder='', autocomplete='current-password', hint='') %}
+{% macro password_field(name, label, errors={}, placeholder='', autocomplete='current-password', hint='', same_as='') %}
+{# same_as: the id of the password that this field repeats #}
 <div class="nx-field">
-  <label class="nx-label" for="{{ name }}">{{ label }}</label>
+  <label class="nx-label" for="{{ name }}">{{ label }} *</label>
   <div class="nx-input-wrap">
     <i data-lucide="lock" class="nx-input-icon"></i>
     <input class="nx-input pad-left pad-right{% if errors.get(name) %} is-invalid{% endif %}" id="{{ name }}" name="{{ name }}"
-           type="password" placeholder="{{ placeholder }}" autocomplete="{{ autocomplete }}" required maxlength="128"
+           type="password" placeholder="{{ placeholder }}" autocomplete="{{ autocomplete }}" required maxlength="128" {% if same_as %}data-same-as="{{ same_as }}"{% endif %}
            {% if errors.get(name) %}aria-invalid="true"{% endif %} aria-describedby="{{ name }}-error{% if hint %} {{ name }}-hint{% endif %}">
     <button type="button" class="nx-eye" data-toggle-password="{{ name }}" aria-label="Show password" aria-pressed="false">
       <i data-lucide="eye" class="w-[18px] h-[18px]" data-eye-on></i>
@@ -62,7 +63,7 @@
 <div class="nx-field">
   <label class="nx-label" for="{{ name }}">{{ label }}{% if mode == 'name' %} *{% endif %}</label>
   <div class="nx-select-flag">
-    <img src="https://flagcdn.com/w40/{{ selected|lower }}.png" alt="" data-flag-for="{{ name }}">
+    <img src="https://flagcdn.com/w40/{{ selected|lower }}.png" alt="" width="40" height="27" data-flag-for="{{ name }}">
     <select class="nx-input{% if errors.get(name) %} is-invalid{% endif %}" id="{{ name }}" name="{{ name }}" data-flag-select
             {% if mode == 'dial' %}aria-label="{{ label }}"{% endif %}>
       {% for c in countries %}

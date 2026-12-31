@@ -2,6 +2,15 @@
 {% import "admin_manage/_ui.html" as ui %}
 {% block page_title %}Payments{% endblock %}
 {% block intro %}“Paid” means Stripe itself confirmed the payment to our server.{% endblock %}
+{% macro refund_note(p) %}
+{% if p.request %}
+<div class="mt-2 text-sm">
+  <p class="font-semibold text-navy">Refund requested, {{ p.request.when }} after paying</p>
+  <p class="text-ink/70 whitespace-pre-line break-words mt-1">{{ p.request.reason }}</p>
+  <button type="button" class="btn btn-outline btn-sm mt-2" data-admin-post="/api/admin/payments/{{ p.id }}/refund-decline" data-confirm="Close this request without a refund? Write to the employer first and say why. They will see “Refund not approved”.">Close without refund</button>
+</div>
+{% endif %}
+{% endmacro %}
 {% block manage %}
 {% if not webhook_ready %}
 <div class="card p-5 mb-6" role="alert">
@@ -12,7 +21,7 @@
 {% if not ready %}
 <div class="card p-5 mb-6" role="alert">
   <p class="font-semibold text-rose">The database update is missing.</p>
-  <p class="text-sm text-ink/70 mt-1">Run supabase/migration_008_admin_control.sql in Supabase. Then this list works.</p>
+  <p class="text-sm text-ink/70 mt-1">Run {{ 'supabase/migration_017_refund_requests.sql' if which == 'asked' else 'supabase/migration_008_admin_control.sql' }} in Supabase. Then this list works.</p>
 </div>
 {% else %}
 <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mb-6">
@@ -26,6 +35,12 @@
   <div class="card p-5"><p class="text-xs font-semibold text-ink/60">Received this month</p><p class="font-display text-2xl font-bold text-navy mt-1">$0</p></div>
   {% endfor %}
 </div>
+{% if requests %}
+<div class="card p-5 mb-6" role="status">
+  <p class="font-semibold text-navy">{{ requests }} refund request{{ ' waits' if requests == 1 else 's wait' }} for your answer.</p>
+  <p class="text-sm text-ink/70 mt-1">To give the money back, open the payment in Stripe and choose Refund. {% if which != 'asked' %}<a class="auth-link" href="?show=asked">Show the requests</a>{% endif %}</p>
+</div>
+{% endif %}
 {{ ui.tabs(filters, which) }}
 <div class="card p-0 overflow-hidden">
   <table class="nx-table nx-table-desktop w-full">
@@ -35,7 +50,7 @@
       <tr>
         <td class="whitespace-nowrap">{{ p.created_at|nice_date }}</td>
         <td><span class="font-semibold text-navy">{{ p.who }}</span><br><span class="text-xs text-ink/60">{{ p.side }}{% if p.email %} · {{ p.email }}{% endif %}</span></td>
-        <td>{{ p.what }}<br><span class="text-xs text-ink/60">{{ p.kind_label }}</span></td>
+        <td>{{ p.what }}<br><span class="text-xs text-ink/60">{{ p.kind_label }}</span>{{ refund_note(p) }}</td>
         <td class="whitespace-nowrap font-semibold text-navy">${{ p.amount|money }} {{ p.currency|upper }}{% if p.refunded_amount %}<br><span class="text-xs font-normal text-ink/60">${{ p.refunded_amount|money }} given back</span>{% endif %}</td>
         <td><span class="chip whitespace-nowrap chip-{{ p.colour }}">{{ p.state }}</span></td>
         <td class="text-xs text-ink/60 break-all">{{ p.reference }}</td>
@@ -49,12 +64,13 @@
       <div class="flex items-center justify-between gap-3"><span class="font-semibold text-navy">${{ p.amount|money }} {{ p.currency|upper }}</span><span class="chip whitespace-nowrap chip-{{ p.colour }}">{{ p.state }}</span></div>
       <p class="text-sm text-navy break-words">{{ p.who }}</p>
       <p class="text-xs text-ink/60 break-words">{{ p.what }} · {{ p.created_at|nice_date }}{% if p.refunded_amount %} · ${{ p.refunded_amount|money }} given back{% endif %}</p>
+      {{ refund_note(p) }}
     </li>
     {% endfor %}
   </ul>
   {% if not rows %}<p class="p-8 text-center text-sm text-ink/60">No payments here.</p>{% endif %}
 </div>
 {{ ui.pager(page, pages, {'show': which}) }}
-<p class="text-xs text-cream/60 mt-5">Refunds are made in Stripe and appear here by themselves. A refund does not take a job ad offline: do that on the Jobs page. “Older record” means the payment was saved before Stripe confirmations were recorded.</p>
+<p class="text-xs text-cream/65 mt-5">Refunds are made in Stripe and appear here by themselves. A full refund takes the job ad offline and the employer gets an email. After a part refund the job ad stays online: change that on the Jobs page. “Older record” means the payment was saved before Stripe confirmations were recorded.</p>
 {% endif %}
 {% endblock %}

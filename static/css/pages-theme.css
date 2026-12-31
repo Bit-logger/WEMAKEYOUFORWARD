@@ -38,7 +38,7 @@
 .nx-discover-field input::-webkit-search-cancel-button { filter: invert(1); opacity: .6; cursor: pointer; }
 .nx-field-chevron { width: 15px; height: 15px; color: var(--text-3); flex: none; pointer-events: none; }
 .nx-discover-search-button { display: inline-flex; align-items: center; justify-content: center; gap: .55rem; padding: 0 1.4rem; min-height: 54px; border: 0; border-radius: 13px; cursor: pointer; color: #fff; font-weight: 700; font-size: .88rem; white-space: nowrap;
-  background: linear-gradient(135deg, #2F6BFF 0%, #6C5CF5 100%); box-shadow: 0 10px 24px -10px rgba(76,100,255,.9), inset 0 1px 0 rgba(255,255,255,.18); transition: transform .15s, box-shadow .15s; }
+  background: linear-gradient(135deg, #2860F0 0%, #6C5CF5 100%); box-shadow: 0 10px 24px -10px rgba(76,100,255,.9), inset 0 1px 0 rgba(255,255,255,.18); transition: transform .15s, box-shadow .15s; }
 .nx-discover-search-button:hover { transform: translateY(-1px); box-shadow: 0 0 0 4px rgba(76,100,255,.18), 0 14px 30px -10px rgba(76,100,255,1); }
 .nx-discover-search-button svg { width: 16px; height: 16px; }
 
@@ -48,7 +48,7 @@
 .nx-discover-filter-pill { padding: .5rem .95rem; font-size: .78rem; font-weight: 600; }
 .nx-discover-filter-pill svg { width: 15px; height: 15px; }
 .nx-discover-filter-pill:hover, .nx-discover-popular-chip:hover { color: #fff; border-color: var(--line-2); background: rgba(255,255,255,.08); }
-.nx-discover-filter-pill.is-active, .nx-discover-popular-chip.is-active { color: #fff; background: linear-gradient(135deg, #2F6BFF, #1E4FE0); border-color: transparent; box-shadow: 0 8px 20px -10px rgba(47,107,255,.85); }
+.nx-discover-filter-pill.is-active, .nx-discover-popular-chip.is-active { color: #fff; background: linear-gradient(135deg, #2860F0, #1E4FE0); border-color: transparent; box-shadow: 0 8px 20px -10px rgba(47,107,255,.85); }
 .nx-discover-more-button { margin-left: auto; }
 .nx-discover-popular-row { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin: .9rem 0; }
 .nx-discover-popular-row > strong { font-size: .75rem; color: var(--text-3); font-weight: 600; margin-right: .2rem; }
@@ -90,7 +90,7 @@ mark.nx-hl { background: rgba(43,224,190,.22); color: #fff; border-radius: 4px; 
 .nx-discover-job-card:hover, .nx-app-row:hover { transform: translateY(-2px); border-color: var(--line-2); box-shadow: 0 30px 56px -28px rgba(0,0,0,.85), 0 0 0 1px rgba(47,107,255,.18); }
 .nx-discover-job-logo, .nx-app-company-mark, .nx-upcoming-logo { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; font: 800 .95rem 'Plus Jakarta Sans', sans-serif; color: #fff; overflow: hidden; }
 .nx-app-company-mark { background: var(--company-color, #5D4FE0); }
-.nx-upcoming-logo { width: 38px; height: 38px; border-radius: 11px; background: linear-gradient(135deg, #2F6BFF, #6C5CF5); font-size: .72rem; }
+.nx-upcoming-logo { width: 38px; height: 38px; border-radius: 11px; background: linear-gradient(135deg, #2860F0, #6C5CF5); font-size: .72rem; }
 .nx-discover-job-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 .nx-discover-job-title { font: 700 .98rem 'Plus Jakarta Sans', sans-serif; color: #fff; }
 .nx-discover-job-title:hover, .nx-app-job-title:hover { color: var(--mint); }
@@ -109,15 +109,18 @@ mark.nx-hl { background: rgba(43,224,190,.22); color: #fff; border-radius: 4px; 
 .nx-discover-save-button, .nx-discover-apply-button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; height: 40px; padding: 0 .95rem; border-radius: 12px; font-size: .78rem; font-weight: 700; cursor: pointer; white-space: nowrap; transition: all .15s; }
 .nx-discover-save-button { color: var(--text); background: rgba(255,255,255,.03); border: 1.5px solid var(--line-2); }
 .nx-discover-save-button:hover, .nx-discover-save-button.is-saved { color: var(--mint); border-color: rgba(43,224,190,.6); background: rgba(43,224,190,.08); }
-.nx-discover-apply-button { color: #fff; border: 0; background: linear-gradient(135deg, #2F6BFF 0%, #6C5CF5 100%); box-shadow: 0 10px 24px -10px rgba(76,100,255,.9); }
+.nx-discover-apply-button { color: #fff; border: 0; background: linear-gradient(135deg, #2860F0 0%, #6C5CF5 100%); box-shadow: 0 10px 24px -10px rgba(76,100,255,.9); }
 .nx-discover-apply-button:hover { transform: translateY(-1px); }
 .nx-discover-apply-button:disabled { opacity: .6; cursor: default; transform: none; }
 .nx-discover-save-button svg, .nx-discover-apply-button svg { width: 15px; height: 15px; }
 .nx-discover-empty, .nx-apps-no-results, .nx-apps-empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .4rem; padding: 2.5rem 1rem; border: 1px dashed var(--line-2); border-radius: 18px; background: rgba(17,27,62,.5); color: var(--text-2); }
+.nx-discover-loading .skeleton { display: block; min-height: 14px; margin: .35rem 0; border-radius: 8px; background: linear-gradient(90deg, #17224d 25%, #22306a 37%, #17224d 63%); background-size: 400% 100%; }
+.nx-discover-more-jobs { display: block; min-height: 44px; margin: 1rem auto 0; padding: .6rem 1.4rem; border: 1px solid var(--line-2); border-radius: 12px; background: rgba(17,27,62,.7); color: #fff; font-weight: 700; font-size: .85rem; cursor: pointer; }
+.nx-discover-more-jobs[hidden] { display: none; }
 .nx-discover-empty[hidden], .nx-apps-no-results[hidden] { display: none !important; }
 .nx-discover-empty > svg, .nx-apps-no-results > svg, .nx-apps-empty-state > svg { width: 30px; height: 30px; color: #7FA5FF; }
 .nx-discover-empty strong, .nx-apps-no-results strong, .nx-apps-empty-state h2 { color: #fff; font-weight: 700; margin: 0; }
-.nx-discover-empty button, .nx-apps-empty-button { margin-top: .6rem; padding: .55rem 1rem; border-radius: 12px; font-size: .78rem; font-weight: 700; color: #fff; border: 0; cursor: pointer; background: linear-gradient(135deg, #2F6BFF, #6C5CF5); display: inline-flex; align-items: center; gap: .4rem; }
+.nx-discover-empty button, .nx-apps-empty-button { margin-top: .6rem; padding: .55rem 1rem; border-radius: 12px; font-size: .78rem; font-weight: 700; color: #fff; border: 0; cursor: pointer; background: linear-gradient(135deg, #2860F0, #6C5CF5); display: inline-flex; align-items: center; gap: .4rem; }
 .nx-apps-empty-button svg { width: 14px; height: 14px; }
 
 /* ---------- side panels ---------- */
@@ -135,7 +138,7 @@ mark.nx-hl { background: rgba(43,224,190,.22); color: #fff; border-radius: 4px; 
 .nx-discover-alert-panel { padding: 1rem; border-radius: 18px; background: linear-gradient(135deg, #2A1760 0%, #160F3A 100%); border: 1px solid rgba(139,125,250,.35); }
 .nx-discover-alert-heading { display: flex; gap: .7rem; margin-bottom: .8rem; } .nx-discover-alert-heading > svg { width: 22px; height: 22px; color: #FFC86B; flex: none; }
 .nx-discover-alert-heading h2 { margin: 0 0 .2rem; font: 700 .9rem 'Plus Jakarta Sans', sans-serif; color: #fff; } .nx-discover-alert-heading p { margin: 0; font-size: .75rem; color: var(--text-2); }
-.nx-discover-alert-panel > button { width: 100%; display: flex; align-items: center; justify-content: center; gap: .5rem; padding: .6rem; border-radius: 12px; border: 0; cursor: pointer; color: #fff; font-size: .78rem; font-weight: 700; background: linear-gradient(135deg, #2F6BFF, #6C5CF5); }
+.nx-discover-alert-panel > button { width: 100%; display: flex; align-items: center; justify-content: center; gap: .5rem; padding: .6rem; border-radius: 12px; border: 0; cursor: pointer; color: #fff; font-size: .78rem; font-weight: 700; background: linear-gradient(135deg, #2860F0, #6C5CF5); }
 .nx-discover-alert-panel > button svg { width: 15px; height: 15px; }
 .nx-discover-categories-list { padding: .4rem .8rem .7rem; display: grid; }
 .nx-discover-category { display: grid; grid-template-columns: 18px minmax(0,1fr) auto; align-items: center; gap: .6rem; padding: .5rem .2rem; background: none; border: 0; text-align: left; font-size: .78rem; color: var(--text-2); cursor: pointer; }
@@ -148,7 +151,7 @@ mark.nx-hl { background: rgba(43,224,190,.22); color: #fff; border-radius: 4px; 
 /* ---------- My Applications ---------- */
 .nx-apps-stat-grid { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: .8rem; margin-bottom: 1.25rem; }
 .nx-apps-stat-card { position: relative; display: flex; align-items: center; gap: .85rem; padding: 1rem; min-width: 0; }
-.nx-apps-stat-icon { display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 14px; color: #fff; background: linear-gradient(135deg, #2F6BFF, #1E4FE0); box-shadow: 0 10px 22px -10px rgba(47,107,255,.85); }
+.nx-apps-stat-icon { display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 14px; color: #fff; background: linear-gradient(135deg, #2860F0, #1E4FE0); box-shadow: 0 10px 22px -10px rgba(47,107,255,.85); }
 .nx-apps-stat-icon svg { width: 22px; height: 22px; }
 .nx-stat-review .nx-apps-stat-icon { background: linear-gradient(135deg, #FFB74A, #FF9F2E); color: #3A2300; }
 .nx-stat-interviews .nx-apps-stat-icon { background: linear-gradient(135deg, #8B7DFA, #6C5CF5); }
@@ -164,7 +167,7 @@ mark.nx-hl { background: rgba(43,224,190,.22); color: #fff; border-radius: 4px; 
 .nx-apps-tabs { flex: 1; display: flex; gap: .4rem; overflow-x: auto; min-width: 0; scrollbar-width: thin; padding-bottom: 2px; }
 .nx-apps-tab { display: inline-flex; align-items: center; white-space: nowrap; padding: .5rem .95rem; border-radius: 999px; font-size: .78rem; font-weight: 600; color: var(--text-2); background: rgba(255,255,255,.04); border: 1px solid var(--line); cursor: pointer; transition: all .18s; }
 .nx-apps-tab:hover { color: #fff; border-color: var(--line-2); }
-.nx-apps-tab.is-active { color: #fff; border-color: transparent; background: linear-gradient(135deg, #2F6BFF, #1E4FE0); box-shadow: 0 8px 20px -10px rgba(47,107,255,.85); }
+.nx-apps-tab.is-active { color: #fff; border-color: transparent; background: linear-gradient(135deg, #2860F0, #1E4FE0); box-shadow: 0 8px 20px -10px rgba(47,107,255,.85); }
 .nx-apps-search { display: flex; align-items: center; gap: .55rem; width: 240px; flex: none; padding: 0 .85rem; height: 40px; border-radius: 12px; background: rgba(17,27,62,.85); border: 1px solid var(--line); color: var(--text-3); }
 .nx-apps-search:focus-within { border-color: rgba(43,224,190,.6); box-shadow: 0 0 0 4px rgba(43,224,190,.12); }
 .nx-apps-search svg { width: 16px; height: 16px; } .nx-apps-search input { width: 100%; background: transparent; border: 0; outline: 0; color: #fff; font-size: .8rem; }
@@ -215,7 +218,7 @@ mark.nx-hl { background: rgba(43,224,190,.22); color: #fff; border-radius: 4px; 
 .nx-apps-tips-heading { display: flex; align-items: center; gap: .5rem; margin-bottom: .8rem; } .nx-apps-tips-heading h2 { flex: 1; margin: 0; font: 700 .88rem 'Plus Jakarta Sans', sans-serif; color: #fff; } .nx-apps-tips-heading > svg { width: 15px; height: 15px; color: var(--text-3); }
 .nx-apps-tips-panel ul { list-style: none; padding: 0; margin: 0 0 .9rem; display: grid; gap: .5rem; }
 .nx-apps-tips-panel li { position: relative; padding-left: 1.5rem; font-size: .76rem; color: var(--text-2); } .nx-apps-tips-panel li::before { content: "✓"; position: absolute; left: 0; color: var(--mint); font-weight: 800; }
-.nx-apps-tips-button { display: flex; align-items: center; justify-content: center; gap: .45rem; padding: .6rem; border-radius: 12px; font-size: .78rem; font-weight: 700; color: #fff; background: linear-gradient(135deg, #2F6BFF, #6C5CF5); } .nx-apps-tips-button svg { width: 14px; height: 14px; }
+.nx-apps-tips-button { display: flex; align-items: center; justify-content: center; gap: .45rem; padding: .6rem; border-radius: 12px; font-size: .78rem; font-weight: 700; color: #fff; background: linear-gradient(135deg, #2860F0, #6C5CF5); } .nx-apps-tips-button svg { width: 14px; height: 14px; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 1280px) {

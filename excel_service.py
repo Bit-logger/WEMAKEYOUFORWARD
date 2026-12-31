@@ -212,9 +212,9 @@ def normalize_job(item):
     """Clean one raw job (dict of field key -> value). Returns (job_dict, issues). Never raises."""
     item = item if isinstance(item, dict) else {}
     issues = []
-    title = _clean_str(item.get("title"), 120)
-    description = _clean_str(item.get("description"), 5000)
-    location = _clean_str(item.get("location"), 160)
+    title, description, location = (
+        "" if isinstance(item.get(key), (list, dict, bool)) else _clean_str(item.get(key), limit)
+        for key, limit in (("title", 120), ("description", 5000), ("location", 160)))
 
     industry = _pick(item.get("industry"), data.INDUSTRIES, {"it": "Technology", "tech": "Technology",
                                                              "health": "Healthcare", "trades": "Trades & Services"})

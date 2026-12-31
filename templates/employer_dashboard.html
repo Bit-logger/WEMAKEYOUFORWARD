@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_art.html" import hero_bg, hero_mobile with context %}
+{% from "_pager.html" import pager %}
 {% block title %}Employer Overview — JOBFLEX{% endblock %}
 
 {% macro status_chip(job) %}
@@ -14,7 +15,7 @@
 {% endmacro %}
 
 {# When the job goes offline #}
-{% macro paid_time(job) %}{% if job.ends_at %}<p class="text-[11px] text-cream/55 mt-1">{{ 'Ended' if job.ended else 'Online until' }} {{ job.ends_at|nice_date }}</p>{% endif %}{% endmacro %}
+{% macro paid_time(job) %}{% if job.ends_at %}<p class="text-[11px] text-cream/65 mt-1">{{ 'Ended' if job.ended else 'Online until' }} {{ job.ends_at|nice_date }}</p>{% endif %}{% endmacro %}
 
 {% macro stage_chip(stage) %}
   {% if stage == 'New' %}<span class="chip chip-indigo shrink-0">New</span>
@@ -26,7 +27,7 @@
 {# A draft has to be paid for once; a job can be paid for again in its last week or when its time is over. A live job can be
    changed, closed when it is filled, and opened again while paid time is left. #}
 {% macro pay_link(job, cls) %}
-  {% if job.status == 'Draft' and job.employer_id %}<a href="{{ url_for('post_job', job=job.id) }}" class="{{ cls }}">Edit</a> {% elif job.status in ('Approved', 'Expired', 'Closed') and job.employer_id %}<a href="{{ url_for('post_job', job=job.id) }}" class="{{ cls }}">Edit</a> {% elif job.status == 'Rejected' and job.employer_id %}<a href="{{ url_for('post_job', job=job.id) }}" class="{{ cls }}">Correct and send again</a>{% endif %}{% if job.employer_id and (job.status == 'Approved' or job.can_reopen) %}<button type="button" class="{{ cls }}" data-open-job="{{ job.id }}" data-open="{{ 'false' if job.status == 'Approved' else 'true' }}">{{ 'Close' if job.status == 'Approved' else 'Open again' }}</button> {% endif %}{% if job.employer_id and (job.status in ('Draft', 'Expired') or (job.status == 'Closed' and not job.can_reopen) or (job.status == 'Approved' and job.days_left is not none and job.days_left <= 7)) %}<a href="{{ url_for('checkout', job=job.id) }}" class="{{ cls }}">{{ 'Publish' if job.status == 'Draft' else 'Post again' if job.over else 'Add more days' }}</a>{% endif %}
+  {% if job.status == 'Draft' and job.employer_id %}<a href="{{ url_for('post_job', job=job.id) }}" class="{{ cls }}">Edit</a> {% elif job.status in ('Approved', 'Expired', 'Closed') and job.employer_id %}<a href="{{ url_for('post_job', job=job.id) }}" class="{{ cls }}">Edit</a> {% elif job.status == 'Rejected' and job.employer_id %}<a href="{{ url_for('post_job', job=job.id) }}" class="{{ cls }}">Correct and send again</a>{% endif %}{% if job.employer_id and (job.status == 'Approved' or job.can_reopen) %}<button type="button" class="{{ cls }}" data-open-job="{{ job.id }}" data-open="{{ 'false' if job.status == 'Approved' else 'true' }}">{{ 'Close' if job.status == 'Approved' else 'Open again' }}</button> {% endif %}{% if job.employer_id %}<a href="{{ url_for('post_job', copy=job.id) }}" class="{{ cls }}" title="Post a new job with the same text">Copy</a> {% endif %}{% if job.employer_id and (job.status in ('Draft', 'Expired') or (job.status == 'Closed' and not job.can_reopen) or (job.status == 'Approved' and job.days_left is not none and job.days_left <= 7)) %}<a href="{{ url_for('checkout', job=job.id) }}" class="{{ cls }}">{{ 'Publish' if job.status == 'Draft' else 'Post again' if job.over else 'Add more days' }}</a>{% endif %}
 {% endmacro %}
 
 {% macro css_style(val) %}{{ ('style="' ~ val ~ '"')|safe }}{% endmacro %}
@@ -65,10 +66,10 @@
     {{ hero_bg("hero-employer", "Night city with a glowing hiring path: Post, Review, Interview, Hire") }}
     <div class="relative z-10 p-6 sm:p-8 lg:p-10">
       <div class="flex items-center gap-3">
-        <span class="w-11 h-11 rounded-2xl inline-flex items-center justify-center text-white font-display font-bold ring-1 ring-white/20 shadow-lg" {{ css_style('background:' ~ (company.color if company else '#6C5CF5')) }}>{{ company.initials if company else 'E' }}</span>
+        <span class="w-11 h-11 rounded-2xl inline-flex items-center justify-center text-white font-display font-bold ring-1 ring-white/20 shadow-lg" {{ css_style('background:' ~ (company.color if company else '#6C5CF5')) }}>{{ company|company_mark if company else 'E' }}</span>
         <div>
           <p class="text-sm text-cream/75 font-medium">Welcome back, {{ who }}! 👋</p>
-          <p class="text-xs text-cream/45">{{ company.name if company else '' }} · Employer workspace</p>
+          <p class="text-xs text-cream/65">{{ company.name if company else '' }} · Employer workspace</p>
         </div>
       </div>
       <h1 class="font-display text-3xl sm:text-4xl lg:text-[44px] font-extrabold tracking-tight text-white leading-[1.1] mt-4 max-w-xl">
@@ -78,7 +79,7 @@
       {{ hero_mobile("hero-employer") }}
       <div class="mt-7 flex flex-wrap gap-3">
         <a href="{{ url_for('post_job') }}" class="btn nx-btn-glow px-5 py-3 font-bold"><i data-lucide="square-plus" class="w-4 h-4"></i> Post a job</a>
-        <button type="button" id="btn-open-bulk-modal" class="btn btn-primary px-5 py-3 font-bold shadow-lg shadow-emerald-900/30" style="background:linear-gradient(135deg, #10B981, #059669);"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Bulk Upload</button>
+        <button type="button" id="btn-open-bulk-modal" class="btn btn-primary px-5 py-3 font-bold shadow-lg shadow-emerald-900/30" style="background:linear-gradient(135deg, #047857, #065F46);"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Bulk Upload</button>
         <a href="{{ url_for('applicants') }}" class="btn btn-outline px-5 py-3"><i data-lucide="users-round" class="w-4 h-4"></i> Review applicants</a>
       </div>
     </div>
@@ -93,7 +94,7 @@
         <h2 class="nx-h text-[15px] flex items-center gap-2"><span class="text-[#A78BFA]">✦</span> Hiring Funnel</h2>
         <a href="{{ url_for('applicants') }}" class="nx-link text-xs">Pipeline <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
       </div>
-      <p class="text-xs text-cream/55 mt-1">How candidates move through your live roles</p>
+      <p class="text-xs text-cream/65 mt-1">How candidates move through your live roles</p>
       <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-4 items-center mt-4">
         <svg viewBox="0 0 120 120" class="w-full max-w-[150px] mx-auto" fill="none" role="img" aria-label="{{ live_pct }} percent of your jobs are live">
           <defs><linearGradient id="ef-ring" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2BE0BE"/><stop offset=".55" stop-color="#5B8CFF"/><stop offset="1" stop-color="#A78BFA"/></linearGradient></defs>
@@ -110,7 +111,7 @@
             <div class="nx-bar"><span {{ css_style('width:' ~ [pct, 100]|min ~ '%;background:' ~ color ~ ';box-shadow:0 0 12px ' ~ color) }}></span></div>
           </div>
           {% endfor %}
-          <p class="text-[11px] text-cream/45">{% if total_views %}{{ apply_rate }}% of viewers apply · {{ short_rate }}% get shortlisted{% else %}Numbers appear once your first job goes live.{% endif %}</p>
+          <p class="text-[11px] text-cream/65">{% if total_views %}{{ apply_rate }}% of viewers apply · {{ short_rate }}% get shortlisted{% else %}Numbers appear once your first job goes live.{% endif %}</p>
         </div>
       </div>
     </section>
@@ -118,7 +119,7 @@
     <!-- Next best move -->
     <section class="nx-glass p-5 nx-reveal nx-d2 nx-lift flex flex-col">
       <h2 class="nx-h text-[15px] flex items-center gap-2"><span class="w-6 h-6 rounded-lg bg-rose/15 text-rose inline-flex items-center justify-center"><i data-lucide="target" class="w-3.5 h-3.5"></i></span> Next Best Move</h2>
-      <div class="mt-4 p-4 rounded-2xl border border-white/10 flex-1 flex flex-col" style="background:linear-gradient(135deg,rgba(47,107,255,0.16),rgba(108,92,245,0.10))">
+      <div class="mt-4 p-4 rounded-2xl border border-white/10 flex-1 flex flex-col gap-3" style="background:linear-gradient(135deg,rgba(47,107,255,0.16),rgba(108,92,245,0.10))">
         {% if not has_jobs %}
           {% set m_icon, m_title, m_text, m_cta, m_href = 'square-plus', 'Post your first job', 'Live roles are matched to job seekers instantly. It takes about 3 minutes.', 'Post a job', url_for('post_job') %}
         {% elif new_count %}
@@ -132,14 +133,14 @@
           <span class="w-9 h-9 rounded-xl bg-mint/15 text-mint inline-flex items-center justify-center shrink-0"><i data-lucide="{{ m_icon }}" class="w-4 h-4"></i></span>
           <div>
             <p class="font-display font-bold text-sm text-white leading-snug">{{ m_title }}</p>
-            <p class="text-xs text-cream/60 mt-1 leading-relaxed">{{ m_text }}</p>
+            <p class="text-xs text-cream/65 mt-1 leading-relaxed">{{ m_text }}</p>
           </div>
         </div>
         <a href="{{ m_href }}" class="btn btn-accent btn-sm w-full justify-center mt-auto pt-2.5 font-bold">{{ m_cta }} <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></a>
       </div>
       <ul class="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
         {% for label, done, href in [('Company profile', company is not none, url_for('employer.setup')), ('First job posted', has_jobs, url_for('post_job')), ('A job is live', active_jobs > 0, url_for('employer_dashboard') ~ '#my-jobs'), ('Applicant shortlisted', shortlisted > 0, url_for('applicants'))] %}
-        <li><a href="{{ href }}" class="flex items-center gap-2 {{ 'text-cream/85' if done else 'text-cream/50 hover:text-white' }}">
+        <li><a href="{{ href }}" class="flex items-center gap-2 {{ 'text-cream/85' if done else 'text-cream/65 hover:text-white' }}">
           <span class="w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 {{ 'bg-mint text-[#04122A]' if done else 'border border-white/25' }}">{% if done %}<i data-lucide="check" class="w-2.5 h-2.5"></i>{% endif %}</span>{{ label }}</a></li>
         {% endfor %}
       </ul>
@@ -149,7 +150,7 @@
     <section class="nx-glass p-5 nx-reveal nx-d3 nx-lift">
       <div class="flex items-center justify-between">
         <h2 class="nx-h text-[15px] flex items-center gap-2"><i data-lucide="activity" class="w-4 h-4 text-mint"></i> Your Activity</h2>
-        <span class="text-[11px] text-cream/45 bg-white/5 border border-white/10 px-2 py-0.5 rounded-md">All time</span>
+        <span class="text-[11px] text-cream/65 bg-white/5 border border-white/10 px-2 py-0.5 rounded-md">All time</span>
       </div>
       <div class="grid grid-cols-2 gap-2.5 mt-4">
         {% for label, val, icon, cls, link in [
@@ -160,7 +161,7 @@
         <a href="{{ link }}" class="nx-stat {{ cls }} hover:-translate-y-0.5 transition-transform">
           <i data-lucide="{{ icon }}" class="w-4 h-4"></i>
           <p class="font-display font-extrabold text-2xl text-white mt-1.5 leading-none" data-counter="{{ val }}">{{ val }}</p>
-          <p class="text-[11px] text-cream/60 mt-1">{{ label }}</p>
+          <p class="text-[11px] text-cream/65 mt-1">{{ label }}</p>
         </a>
         {% endfor %}
       </div>
@@ -178,11 +179,11 @@
       <div class="px-5 sm:px-6 py-5 border-b border-white/10 flex items-center justify-between gap-3">
         <div>
           <h2 id="perf-title" class="nx-h text-lg flex items-center gap-2"><span class="text-mint">✦</span> My Job Listings</h2>
-          <p class="text-xs text-cream/55 mt-0.5">Views, applications and status for each of your roles. You can delete a job in <a class="nx-link" href="{{ url_for('account.settings', role='employer') }}#delete-options">account settings</a>.</p>
+          <p class="text-xs text-cream/65 mt-0.5">Views, applications and status for each of your roles. You can delete a job in <a class="nx-link" href="{{ url_for('account.settings', role='employer') }}#delete-options">account settings</a>.</p>
         </div>
         <div class="flex items-center gap-2.5">
           <button type="button" data-bulk-open class="btn btn-outline btn-sm !py-1 text-xs"><i data-lucide="upload" class="w-3.5 h-3.5 text-mint"></i> Bulk Upload</button>
-          {% if my_jobs|length > 5 %}
+          {% if my_jobs|length > 5 and page == 1 %}
           <button type="button" id="toggle-jobs" class="nx-link text-xs" aria-expanded="false"><span>View all jobs</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i></button>
           {% endif %}
         </div>
@@ -192,11 +193,11 @@
       <table class="nx-table w-full nx-table-desktop">
         <thead><tr><th>Job title</th><th>Status</th><th>Views</th><th>Applications</th><th>Posted</th><th class="text-right">Actions</th></tr></thead>
         <tbody>
-          {% for job in my_jobs %}
-          <tr id="job-row-{{ job.id }}" {% if loop.index > 5 %}data-extra-job style="display:none"{% endif %} class="hover:bg-white/[0.03]">
+          {% for job in jobs_shown %}
+          <tr id="job-row-{{ job.id }}" {% if loop.index > 5 and page == 1 %}data-extra-job style="display:none"{% endif %} class="hover:bg-white/[0.03]">
             <td>
               <a href="{{ url_for('job_details', job_id=job.id) }}" class="font-semibold text-white hover:text-mint">{{ job.title }}</a>
-              <p class="text-xs text-cream/45 mt-0.5">{{ job.location }} · {{ job.type }}</p>
+              <p class="text-xs text-cream/65 mt-0.5">{{ job.location }} · {{ job.type }}</p>
             </td>
             <td>{{ status_chip(job) }}{{ paid_time(job) }}</td>
             <td>
@@ -216,24 +217,25 @@
         </tbody>
       </table>
       <div class="nx-table-mobile p-4 space-y-3">
-        {% for job in my_jobs %}
-        <div id="job-card-{{ job.id }}" class="border border-white/10 bg-white/[0.03] rounded-xl p-4" {% if loop.index > 5 %}data-extra-job style="display:none"{% endif %}>
+        {% for job in jobs_shown %}
+        <div id="job-card-{{ job.id }}" class="border border-white/10 bg-white/[0.03] rounded-xl p-4" {% if loop.index > 5 and page == 1 %}data-extra-job style="display:none"{% endif %}>
           <div class="flex items-center justify-between gap-3 mb-2">
             <a href="{{ url_for('job_details', job_id=job.id) }}" class="font-semibold text-white text-sm">{{ job.title }}</a>
             {{ status_chip(job) }}
           </div>
           {{ paid_time(job) }}
-          <div class="flex items-center justify-between gap-3 text-xs text-cream/55 pt-2 border-t border-white/5">
+          <div class="flex items-center justify-between gap-3 text-xs text-cream/65 pt-2 border-t border-white/5">
             <div class="flex gap-3 items-center"><span>{{ job.views or 0 }} views</span><span>{{ job.applications_count or 0 }} apps</span>{{ pay_link(job, 'nx-link') }}</div>
           </div>
         </div>
         {% endfor %}
       </div>
+      <div class="px-5 sm:px-6 pb-5">{{ pager(page, pages, {}, 'Newer', 'Older', '#my-jobs') }}</div>
       {% else %}
       <div class="text-center py-14 px-6">
         <div class="w-14 h-14 rounded-2xl mx-auto inline-flex items-center justify-center bg-gradient-to-br from-[#2F6BFF] to-[#6C5CF5] shadow-lg icon-float"><i data-lucide="briefcase" class="w-6 h-6 text-white"></i></div>
         <p class="font-display text-base font-bold text-white mt-4">Post your first job</p>
-        <p class="text-xs text-cream/55 mt-1.5 max-w-sm mx-auto">Views, applications and status for each role will show up here once it's live.</p>
+        <p class="text-xs text-cream/65 mt-1.5 max-w-sm mx-auto">Views, applications and status for each role will show up here once it's live.</p>
         <a href="{{ url_for('post_job') }}" class="btn btn-primary btn-sm mt-5 inline-flex"><i data-lucide="plus" class="w-4 h-4"></i>Post a job</a>
       </div>
       {% endif %}
@@ -251,16 +253,22 @@
           <span class="nx-avatar !w-9 !h-9">{{ c.avatar_initials }}</span>
           <div class="min-w-0 flex-1">
             <p class="text-sm font-semibold text-white truncate">{{ c.name }}</p>
-            <p class="text-[11px] text-cream/55 truncate">{% if c.match %}<b class="text-mint">{{ c.match }}% match</b> · {% endif %}{{ c.job_title }}</p>
+            <p class="text-[11px] text-cream/65 truncate">{% if c.match %}<b class="text-mint">{{ c.match }}% match</b> · {% endif %}{{ c.job_title }}</p>
           </div>
           {{ stage_chip(c.stage) }}
         </li>
         {% endfor %}
       </ul>
+      {% elif applicants_failed %}
+      <div class="nx-empty">
+        <i data-lucide="cloud-off" class="w-6 h-6 text-cream/30 mx-auto"></i>
+        <p class="text-xs text-cream/55 mt-2">Your applicants can't be loaded right now. Nothing is lost. Please try again in a few minutes.</p>
+      </div>
       {% else %}
       <div class="nx-empty">
         <i data-lucide="users" class="w-6 h-6 text-cream/30 mx-auto"></i>
-        <p class="text-xs text-cream/55 mt-2">No applicants yet. Candidates appear here as soon as they apply to one of your live jobs.</p>
+        <p class="text-xs text-cream/65 mt-2">No applicants yet. Candidates appear here as soon as they apply to one of your live jobs.</p>
+        <a href="{{ url_for('employer_candidates') }}" class="btn btn-primary btn-sm mt-4 inline-flex">Find people to invite</a>
       </div>
       {% endif %}
     </section>
@@ -277,7 +285,7 @@
           <span class="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 inline-flex items-center justify-center"><i data-lucide="files" class="w-5 h-5"></i></span>
           <div>
             <h3 id="bulk-modal-title" class="font-display font-bold text-lg text-white">Bulk job upload</h3>
-            <p class="text-xs text-cream/55">Excel, CSV, Word, PDF or text &middot; up to {{ max_bulk_jobs }} jobs &middot; from A${{ (job_plans|map(attribute="price")|min if job_plans else job_price)|money }} AUD per job</p>
+            <p class="text-xs text-cream/65">Excel, CSV, Word, PDF or text &middot; up to {{ max_bulk_jobs }} jobs &middot; from A${{ (job_plans|map(attribute="price")|min if job_plans else job_price)|money }} AUD per job</p>
           </div>
         </div>
         <button type="button" data-bulk-close aria-label="Close" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 text-cream/70 hover:text-white inline-flex items-center justify-center transition-colors">
@@ -290,14 +298,14 @@
         <div id="bulk-step-upload">
           <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4 mb-5">
             <p class="text-sm font-bold text-white mb-1">1. Prepare your jobs with these field names</p>
-            <p class="text-xs text-cream/60 mb-3">Use exactly these names as column headers (Excel / CSV / Word table) or as <code class="text-mint">Field name: value</code> lines (Word / PDF / text). Fields marked <span class="text-rose font-bold">*</span> are required for every job.</p>
+            <p class="text-xs text-cream/65 mb-3">Use exactly these names as column headers (Excel / CSV / Word table) or as <code class="text-mint">Field name: value</code> lines (Word / PDF / text). Fields marked <span class="text-rose font-bold">*</span> are required for every job.</p>
             <div class="grid sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs" id="bulk-field-list">
               {% for f in bulk_options.fields %}
-              <div class="flex gap-2"><span class="font-semibold text-white whitespace-nowrap">{{ f.label }}{% if f.required %} <span class="text-rose">*</span>{% endif %}</span><span class="text-cream/50">{{ f.help }}</span></div>
+              <div class="flex gap-2"><span class="font-semibold text-white whitespace-nowrap">{{ f.label }}{% if f.required %} <span class="text-rose">*</span>{% endif %}</span><span class="text-cream/65">{{ f.help }}</span></div>
               {% endfor %}
             </div>
             <div class="flex flex-wrap items-center gap-2 mt-4">
-              <span class="text-xs text-cream/60 mr-1">Download a template:</span>
+              <span class="text-xs text-cream/65 mr-1">Download a template:</span>
               <a href="{{ url_for('download_job_template', fmt='xlsx') }}" class="btn btn-outline btn-sm !py-1 text-xs text-white border-white/20"><i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Excel</a>
               <a href="{{ url_for('download_job_template', fmt='csv') }}" class="btn btn-outline btn-sm !py-1 text-xs text-white border-white/20"><i data-lucide="file-text" class="w-3.5 h-3.5"></i> CSV</a>
               <a href="{{ url_for('download_job_template', fmt='docx') }}" class="btn btn-outline btn-sm !py-1 text-xs text-white border-white/20"><i data-lucide="file-type" class="w-3.5 h-3.5"></i> Word (save as PDF if you like)</a>
@@ -316,7 +324,7 @@
               <i data-lucide="upload-cloud" class="w-7 h-7"></i>
             </div>
             <p class="text-sm font-bold text-white">Click or drag &amp; drop your file here</p>
-            <p class="text-xs text-cream/50 mt-1">.xlsx, .csv, .docx, .pdf or .txt &middot; max 5 MB &middot; up to {{ max_bulk_jobs }} jobs</p>
+            <p class="text-xs text-cream/65 mt-1">.xlsx, .csv, .docx, .pdf or .txt &middot; max 5 MB &middot; up to {{ max_bulk_jobs }} jobs</p>
             <div id="selected-file-pill" class="mt-4 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-mint/15 text-mint text-xs font-semibold" style="display:none">
               <i data-lucide="file-check" class="w-3.5 h-3.5"></i>
               <span id="selected-file-name">file</span>
@@ -333,7 +341,7 @@
           <div class="flex items-center justify-between mb-3 gap-3 flex-wrap">
             <div>
               <p class="text-sm font-bold text-white">3. Check the auto-filled jobs</p>
-              <p class="text-xs text-cream/60">Edit any field. Rows in red need fixing before you can continue.</p>
+              <p class="text-xs text-cream/65">Edit any field. Rows in red need fixing before you can continue.</p>
             </div>
             <button type="button" data-bulk-reset class="nx-link text-xs"><i data-lucide="arrow-left" class="w-3 h-3"></i> Upload a different file</button>
           </div>
@@ -342,22 +350,22 @@
 
           <div class="mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-4 flex items-center justify-between gap-4 flex-wrap">
             <div class="text-sm text-cream/80">
-              {% if job_plans|length > 1 %}<label class="block text-xs text-cream/60 mb-2">Job post
+              {% if job_plans|length > 1 %}<label class="block text-xs text-cream/65 mb-2">Job post
                 <select id="bulk-plan" class="ml-1 text-xs rounded-lg px-2 py-1.5 bg-[#0D153B] text-white border border-white/20">
                   {% for p in job_plans %}<option value="{{ p.id }}" {{ 'selected' if p.id == job_plan.id }}>{{ p.name }}: A${{ p.price|money }}, {{ p.days|period }}</option>{% endfor %}
                 </select></label>{% endif %}
               <span id="bulk-count">0</span> jobs &times; <span id="bulk-unit">A${{ job_price|money }}</span> =
-              <strong class="text-white text-lg font-display" id="bulk-total">A$0</strong> <span class="text-xs text-cream/50">AUD</span>
+              <strong class="text-white text-lg font-display" id="bulk-total">A$0</strong> <span class="text-xs text-cream/65">AUD</span>
               <p class="text-xs text-rose mt-1" id="bulk-issue-count" style="display:none"></p>
             </div>
             <label class="flex items-center gap-2 text-xs text-cream/80 cursor-pointer">
               <input type="checkbox" id="bulk-confirm-ack" class="accent-emerald-500"> I confirm these jobs are correct
             </label>
           </div>
-          {% if stripe_enabled %}<p class="text-xs text-cream/60 mt-3">{% include '_pay_terms.html' %}</p>{% endif %}
+          {% if stripe_enabled %}<p class="text-xs text-cream/65 mt-3">{% include '_pay_terms.html' %}</p>{% endif %}
           <div class="flex items-center justify-between pt-4 mt-2">
             <button type="button" data-bulk-close class="btn btn-outline btn-sm">Cancel</button>
-            <button type="button" id="btn-confirm-bulk" class="btn btn-accent px-6 py-2.5 font-bold" style="background:linear-gradient(135deg, #10B981, #059669);" disabled>
+            <button type="button" id="btn-confirm-bulk" class="btn btn-accent px-6 py-2.5 font-bold" style="background:linear-gradient(135deg, #047857, #065F46);" disabled>
               <i data-lucide="credit-card" class="w-4 h-4"></i> <span id="btn-confirm-label">Confirm &amp; pay</span>
             </button>
           </div>
@@ -537,7 +545,7 @@
 
   function fieldInput(job, idx, key, label, kind, options) {
     const wrap = mkEl('label', { class: 'block' });
-    wrap.appendChild(mkEl('span', { class: 'block text-[10px] uppercase tracking-wide text-cream/45 mb-0.5' }, label));
+    wrap.appendChild(mkEl('span', { class: 'block text-[10px] uppercase tracking-wide text-cream/65 mb-0.5' }, label));
     let input;
     if (kind === 'select') {
       input = mkEl('select', { class: inputCls });

@@ -7,6 +7,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import smtplib
 import ssl
@@ -16,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
 from flask import current_app, flash, has_app_context, has_request_context, redirect, request, session, url_for
@@ -24,6 +25,7 @@ from werkzeug.security import generate_password_hash
 
 import db
 import login_throttle
+import session_end
 
 # ------------------------------------------------------------------ CSRF --
 def csrf_token():
@@ -48,8 +50,7 @@ def csrf_bounce(fallback_endpoint):
 # -------------------------------------------------------------- redirects --
 def safe_next(target):
     """Only allow same-site relative redirects (blocks open-redirect attacks)."""
-    if target and target.startswith("/") and not target.startswith("//") and "\\" not in target \
-            and not any(ord(c) < 32 for c in target):           # browsers drop a tab or line break: "/<tab>/evil.com"
+    if isinstance(target, str) and re.fullmatch(r"/(?!/)[^\\\x00-\x1f\x7f]*", target):     # browsers skip tabs and line breaks
         return target
     return None
 
@@ -61,12 +62,14 @@ def wants_json():
 # ------------------------------------------------------------- demo mode --
 def demo_enabled():
     """Testing shortcuts: skip login, role switcher, demo accounts and sample data.
-    JOBFLEX_DEMO_MODE=1 / 0 forces them on / off; otherwise they are on locally and off in production."""
+    JOBFLEX_DEMO_MODE=1 / 0 forces them on / off. Otherwise they are on only on a developer's own computer, that is
+    when the site was started with "python app.py" or "flask run", never on a web server that lacks its settings."""
     flag = os.environ.get("JOBFLEX_DEMO_MODE", "").strip()
     if flag in ("0", "1"):
         return flag == "1"
     import admin_store
-    return not admin_store.is_production()
+    local = os.environ.get("JOBFLEX_LOCAL") == "1" or os.environ.get("FLASK_RUN_FROM_CLI") == "true"
+    return local and not admin_store.is_production()
 
 
 # --------------------------------------------------------- login throttling --
@@ -80,13 +83,28 @@ DUMMY_HASH = generate_password_hash("jobflex-dummy-password")
 failed_logins = login_throttle.memory        # this process's copy; also the fallback if the table is missing
 
 
-def lock_key(scope, email):
-    return f"{scope}|{request.remote_addr}|{email}"
+MAX_FAILED_ANYWHERE = 20                     # wrong passwords for one account from all internet addresses together
 
 
-is_locked = login_throttle.is_locked
-record_failure = login_throttle.record_failure
-clear_failures = login_throttle.clear
+def _lock_keys(scope, email):
+    """(this visitor's tries for this account, everybody's tries for this account)"""
+    return f"{scope}|{request.remote_addr}|{email}", f"{scope}|anywhere|{email}"
+
+
+def is_locked(scope, email):
+    mine, everybody = _lock_keys(scope, email)
+    return login_throttle.is_locked(mine) or login_throttle.is_locked(everybody, MAX_FAILED_ANYWHERE)
+
+
+def record_failure(scope, email):
+    for key in _lock_keys(scope, email):
+        login_throttle.record_failure(key)
+
+
+def clear_failures(scope, email, everybody=False):
+    """After a correct password only this visitor's count is cleared: somebody else may still be guessing."""
+    for key in _lock_keys(scope, email)[:2 if everybody else 1]:
+        login_throttle.clear(key)
 
 
 # ------------------------------------------------------- forgot password --
@@ -211,17 +229,20 @@ def complete_password_reset(password, access_token="", token_hash=""):
     email = (user.get("email") or "").strip().lower()
     db.end_sessions(email)                          # whoever was signed in with the old password is signed out
     for scope in ("seeker", "employer"):
-        clear_failures(lock_key(scope, email))
+        clear_failures(scope, email, everybody=True)
     return email
 
 
 # ------------------------------------------------------- session validity --
 def mark_login():
     session["auth_at"] = time.time()
+    session_end.start()
 
 
 def session_is_current(row):
-    """False when this login is older than the account's last password reset."""
+    """False when this login was ended with "Log out", or is older than the account's last password reset."""
+    if session_end.is_ended():
+        return False
     valid_after = (row or {}).get("sessions_valid_after")
     if not valid_after:
         return True
@@ -249,10 +270,24 @@ def _mail_error(exc):
     return MAIL_LOGIN if isinstance(exc, smtplib.SMTPAuthenticationError) else MAIL_REFUSED
 
 
+RETRY_AFTER = (1, 15, 60, 240, 720)             # minutes until the next try; after the last one the email is given up
+
+
+def _in(minutes):
+    return (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()
+
+
 def email_with_retry(to, subject, body, waits=(60, 900)):
-    """For in_background(). When the mail server does not answer, try again after 1 and after 15 minutes."""
+    """For in_background(). When the mail server does not answer, the email waits in the database (migration_016), so
+    that a restart does not lose it; send_waiting_emails() tries again. Without that table: again after 1 and 15 minutes."""
     if send_email(to, subject, body) != MAIL_DOWN or not waits:
         return
+    try:
+        db.get_db().table("waiting_emails").insert(db.enc.encrypt_row("waiting_emails", {
+            "to_address": to, "subject": subject, "body": body, "next_try": _in(RETRY_AFTER[0])})).execute()
+        return
+    except Exception as exc:
+        log.warning("An email waits in this process only (%s). Run supabase/migration_016_waiting_emails.sql.", type(exc).__name__)
     app = current_app._get_current_object()
 
     def again():
@@ -261,6 +296,29 @@ def email_with_retry(to, subject, body, waits=(60, 900)):
     timer = threading.Timer(waits[0], again)                   # waiting must not occupy a background worker
     timer.daemon = True
     timer.start()
+
+
+def send_waiting_emails():
+    """Try the waiting emails that are due. Safe on several servers: only the one that moves next_try sends the email."""
+    def table():
+        return db.get_db().table("waiting_emails")
+    try:
+        due = table().select("*").lt("next_try", _in(0)).order("next_try").limit(50).execute().data or []
+    except Exception as exc:
+        if not db.schema_missing(exc):
+            log.warning("Waiting emails not read (%s)", type(exc).__name__)
+        return
+    for row in due:
+        last = row["tries"] >= len(RETRY_AFTER)
+        mine = table().update({"tries": row["tries"] + 1, "next_try": _in(RETRY_AFTER[min(row["tries"], len(RETRY_AFTER) - 1)])}) \
+            .eq("id", row["id"]).eq("tries", row["tries"]).execute().data
+        if not mine:
+            continue                                        # another server has it
+        mail = db.enc.decrypt_row("waiting_emails", row)
+        if send_email(mail["to_address"], mail["subject"], mail["body"]) != MAIL_DOWN or last:
+            if last:
+                log.error("An email is given up after %s tries", row["tries"] + 1)
+            table().delete().eq("id", row["id"]).execute()
 
 
 def send_email(to, subject, body):

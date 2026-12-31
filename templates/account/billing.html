@@ -34,7 +34,7 @@
   <section class="card p-6" aria-labelledby="bill-list">
     <h2 id="bill-list" class="font-display font-semibold text-navy mb-3">Invoice history</h2>
     {% if invoices %}
-    <div class="overflow-x-auto">
+    <div class="relative overflow-x-auto">
       <table class="w-full text-sm text-left">
         <thead><tr class="text-xs text-ink/50 border-b border-grey-line"><th class="py-2 pr-4">Invoice</th><th class="py-2 pr-4">Date</th><th class="py-2 pr-4">Job</th><th class="py-2 pr-4">Amount</th><th class="py-2"><span class="sr-only">Open</span></th></tr></thead>
         <tbody>
@@ -43,8 +43,9 @@
             <td class="py-3 pr-4 font-medium text-navy">{{ i.number }}</td>
             <td class="py-3 pr-4">{{ i.date }}</td>
             <td class="py-3 pr-4">{{ i.job }}</td>
-            <td class="py-3 pr-4">A${{ '%.2f'|format(i.amount) }}{% if i.status != 'Paid' %} <span class="chip">{{ i.status }}</span>{% endif %}</td>
-            <td class="py-3"><a class="auth-link" href="{{ url_for('billing.invoice', order_id=i.id) }}">View<span class="sr-only"> invoice {{ i.number }}</span></a></td>
+            <td class="py-3 pr-4">A${{ '%.2f'|format(i.amount) }}{% if i.status != 'Paid' %} <span class="chip">{{ i.status }}</span>{% elif i.refund_request in ('asked', 'declined') %} <span class="chip">{{ 'Refund requested' if i.refund_request == 'asked' else 'Refund not approved' }}</span>{% endif %}</td>
+            <td class="py-3"><a class="auth-link" href="{{ url_for('billing.invoice', order_id=i.id) }}">View<span class="sr-only"> invoice {{ i.number }}</span></a>
+              {% if i.refund_request == 'open' %}<a class="auth-link block mt-1" href="{{ url_for('billing.refund', order_id=i.id) }}">Request a refund<span class="sr-only"> for invoice {{ i.number }}</span></a>{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>

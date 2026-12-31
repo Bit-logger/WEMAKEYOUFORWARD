@@ -10,6 +10,7 @@ import auth_common
 import launch_check
 import payments
 import security
+from tests import conftest
 from tests.control_helpers import BASE, admin  # noqa: F401
 
 LIVE = {"STRIPE_SECRET_KEY": "sk_live_unit", "STRIPE_WEBHOOK_SECRET": "whsec_unit", "SMTP_HOST": "mail.test", "SMTP_USER": "u-secret",
@@ -64,7 +65,7 @@ def test_a_finished_site_is_all_done_and_shows_no_values(admin, monkeypatch, no_
 def test_payments_with_test_cards_are_counted(fake_db, no_payments):
     assert state("Test payments in the lists")["state"] == launch_check.DONE
     for sid in ("cs_test_1", "cs_live_1"):
-        fake_db.table("payments").insert({"stripe_session_id": sid, "amount": 29, "status": "paid"}).execute()
+        fake_db.table("payments").insert({"stripe_session_id": sid, "kind": "job_package", "amount": 29, "status": "paid"}).execute()
     assert state("Test payments in the lists")["text"].startswith("1 payment with")
 
 
@@ -142,6 +143,7 @@ def test_an_email_is_tried_again_only_when_that_can_help(monkeypatch, mail, erro
             waits.append(seconds)
             self.start = work
     mail.errors[:], mail.sent[:] = list(errors), []
+    conftest.FAKE.missing_tables = {"waiting_emails"}       # migration_016 has not been run
     monkeypatch.setattr(auth_common.threading, "Timer", Timer)
     monkeypatch.setattr(auth_common, "in_background", lambda work, *args: work(*args))
     with app_module.app.app_context():

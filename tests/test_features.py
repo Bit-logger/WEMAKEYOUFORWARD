@@ -18,7 +18,7 @@ def world(fake_db):
     add = lambda table, **row: fake_db.table(table).insert(row).execute().data[0]
     s2 = add("seekers", email="s2@example.test", full_name="Other Seeker")
     e2 = add("employers", email="e2@example.test", onboarding_complete=True)
-    add("companies", employer_id=e2["id"], name="Other Co")
+    add("companies", employer_id=e2["id"], name="Other Co", country="AU", registered_name="Other Co", contact_first="x", contact_last="y", phone_country="AU", phone="400000000")
     employer = next(e for e in fake_db.rows["employers"] if e["id"] == 1)
     for person in [employer, next(s for s in fake_db.rows["seekers"] if s["id"] == 1)]:
         person["is_demo"] = False
@@ -116,7 +116,7 @@ def test_stage_changes_are_checked(world, fake_db):
     past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
     assert move(employer(), a, stage="Interview", interview_at=past).status_code == 400
     assert move(employer(), a, stage="Interview", interview_at="soon").status_code == 400
-    assert move(employer(), a, stage="King").status_code == 404
+    assert move(employer(), a, stage="King").status_code == 400
     assert move(employer(world["e2"]), a, stage="Hired").status_code == 404
     assert move(seeker(), a, stage="Hired").status_code in (302, 401, 403)
     assert next(r for r in fake_db.rows["applications"] if r["id"] == a)["stage"] == "New"

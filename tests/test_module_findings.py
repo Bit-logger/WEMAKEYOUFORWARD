@@ -156,7 +156,7 @@ def test_rejected_paid_ad_is_corrected_and_approved_without_paying_again(admin, 
     assert text(client(), f"/jobs/{jid}", 404)                              # only the admin can put it online
     assert employer.put(f"/api/employer/jobs/{jid}", json=GOOD).status_code == 404
     admin.post(f"/jobs/{jid}/moderate", {"action": "approve"})
-    assert job_store.get_job(jid)["status"] == "Approved" and job_store.get_job(jid)["live_until"] == end
+    assert job_store.get_job(jid)["status"] == "Approved" and job_store.get_job(jid)["live_until"] > end        # the wait is given back
 
 
 def test_rejected_ad_that_was_never_paid_for_becomes_a_draft(admin, employer):

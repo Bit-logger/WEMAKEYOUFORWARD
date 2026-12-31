@@ -146,3 +146,57 @@ one manual test against a real Supabase test project is still needed before laun
 - An admin can manage only administrators who have no more permissions than they have. Only a Super Admin sees
   new sign-in links on the screen.
 - The resume check no longer invents a score or work history.
+
+# Update 6 - Module 9: applicants and candidate search (28 December 2026)
+
+No SQL file, new package or setting is needed.
+
+## Fixed
+- Something an applicant has not filled in is shown as not provided. Before, the job's own skills and experience were shown.
+- When the database does not answer, employers see "can't be loaded" (503), never "No candidates here yet".
+- A double click on Apply no longer gives a server error. Very large ids answer 404, and an unknown stage answers 400.
+- A job without applicants keeps its name on the board.
+- Candidate search compares whole words ("java" is not JavaScript), checks state and country, looks at 5,000 people
+  instead of 1,000, and every result page can be opened.
+
+## Changed
+- Applicants who still wait for an answer are told when the job is deleted or the employer closes the account.
+- The employer is told when someone withdraws. An application that was not selected can't be withdrawn any more.
+- `GET /api/employer/applicants` answers 25 people at a time: use `?page=2`. It also returns `total` and `pages`.
+
+## Tests
+- New: `tests/test_module9_applicants.py`. The six features that were still missing then are part of Update 7.
+
+---
+
+# Update 7 - Modules 9 to 16 (28 December 2026)
+
+## Before you put it online, in this order
+1. **Backup** ([docs/BACKUP_AND_RESTORE.md](docs/BACKUP_AND_RESTORE.md)).
+2. **Supabase > SQL Editor:** run `supabase/migration_018_modules_9_to_16.sql` (after 017). It deletes nothing and can be run again. It also creates
+   the private bucket `message-files`. Until it has been run the site works without the new features.
+3. Put the new code online. There are no new packages and no new settings.
+4. **Check the settings of the server:** the test shortcuts are now off on every web server. A demo server needs `JOBFLEX_DEMO_MODE=1`.
+5. **If you ever changed the encryption key** with `tools/encrypt_existing_data.py --rotate`: people with two or more past jobs or
+   schools can have the same entry several times. The old data is only in a backup from before that change.
+
+## New
+- Employers: private notes, search and job filter on the applicants board, Excel download, work history in the profile, invitations
+  from the candidate search, correcting a rejected job without paying again, answering a review.
+- Messages: new ones appear without a reload, one file per message (PDF, Word, text, PNG, JPG up to 5 MB), blocking, reporting.
+- Notices for applicants when an admin or an employer changes or deletes an application.
+- Document: `docs/API.md`.
+
+## What people notice
+- After signing out, other copies of that sign-in stop working too. Other devices stay signed in.
+- New passwords such as `password1` and one-day mailboxes are refused. Existing accounts are not affected.
+- When an admin rejects a paid job, the paid days stand still until it is approved again, for 2 days at most.
+- The confirmation link of a new job seeker now leads to the login page, not the home page.
+- Opening a job again does not count as another view, so view numbers grow more slowly.
+- Job matches compare whole words. Some percentages go down.
+- While the database does not answer, pages say so (503) within seconds and nobody is signed out. Before, the whole site could hang.
+
+## For developers
+- No inline JavaScript: give inline scripts `nonce="{{ csp_nonce() }}"`; buttons use the `data-...` attributes handled in `static/js/app.js`.
+- `static/js/jobs.js` is not used by any page.
+- The test reports list security findings, so they are not in this public repository.

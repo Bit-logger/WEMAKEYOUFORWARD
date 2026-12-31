@@ -16,19 +16,24 @@ os.environ.update({
     "SUPABASE_URL": "https://offline.supabase.invalid",
     "SUPABASE_SERVICE_ROLE_KEY": "offline-service-key",
     "SUPABASE_ANON_KEY": "offline-public-key",
-    "JOBFLEX_DEMO_MODE": "", "SESSION_COOKIE_SECURE": "0", "ADMIN_ENV": "", "WEBSITE_SITE_NAME": "",
+    "JOBFLEX_DEMO_MODE": "", "JOBFLEX_LOCAL": "1", "SESSION_COOKIE_SECURE": "0", "ADMIN_ENV": "", "WEBSITE_SITE_NAME": "",
     "JOBFLEX_SEED_DEMO": "", "NEXORA_SEED_DEMO": "", "PUBLIC_BASE_URL": "", "ALLOWED_HOSTS": "",
     "SUPABASE_PASSWORD_RESET_REDIRECT_URL": "", "SUPABASE_EMPLOYER_CONFIRM_REDIRECT_URL": "",
     "GROQ_API_KEY": "", "SMTP_HOST": "", "STRIPE_SECRET_KEY": "", "STRIPE_WEBHOOK_SECRET": "",
     "APPLICATIONINSIGHTS_CONNECTION_STRING": "", "ADMIN_ALLOWED_IPS": "", "ADMIN_URL_PATH": "",
     "AUTH_RATE_LIMIT_PER_MINUTE": "1000",        # test_cybersecurity checks the limiter with its own value
+    "PAGE_RATE_LIMIT_PER_MINUTE": "1000000", "ALERT_EMAIL": "",
 })
 
 import supabase  # noqa: E402
 
 from tests.fake_supabase import FakeSupabase  # noqa: E402
 
-FAKE = FakeSupabase()
+if os.environ.get("JF_TEST_DATABASE") == "postgres":
+    from tests.real_database import RealDatabase
+    FAKE = RealDatabase()                                    # the same tests on a real PostgreSQL: see real_database.py
+else:
+    FAKE = FakeSupabase()
 supabase.create_client = lambda url, key, *a, **k: FAKE      # must happen before `import db`
 
 import app as app_module  # noqa: E402  (also copies the sample job board into FAKE, as a first local run does)
@@ -56,6 +61,24 @@ job_alerts.CHECK_EVERY = float("inf")       # page views start no alerts; the te
 with app_module.app.app_context():
     assert employer_auth.seed_demo("OfflineDemo123") == 1    # the older tests sign in as employer 1 / seeker 1
     assert seeker_auth.seed_demo("OfflineDemo123") == 1
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "case: details of a numbered test case (tests/test_module9_applicants.py)")
+
+
+# These prepare rows that a real database refuses (fixed ids, a person that does not exist) or compare the fake's memory.
+FAKE_ONLY = {"test_every_change_needs_the_token_and_a_json_object", "test_profile_before_and_after_the_migration", "test_copy_tool",
+             "test_hiding_a_profile_works_after_the_copy"} | {f"test_module9_applicants.py::test_{n}" for n in ("n19", "n20", "n22", "r08")} \
+            | {"test_module12_reviews.py::test_p01"}
+
+
+def pytest_collection_modifyitems(items):
+    if os.environ.get("JF_TEST_DATABASE") == "postgres":
+        for item in items:
+            name = item.nodeid.split("/")[-1].split("[")[0]
+            if name in FAKE_ONLY or name.split("::")[-1] in FAKE_ONLY:
+                item.add_marker(pytest.mark.skip(reason="only for the fake database"))
 
 
 @pytest.fixture(autouse=True)

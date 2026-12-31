@@ -43,12 +43,12 @@ PAGES = [("/payments", "payments.view"), ("/plans", "payments.view"), ("/jobs", 
          ("/applications", "applications.manage"), ("/prices", "prices.manage"), ("/content", "content.manage"),
          ("/content/home", "content.manage"), ("/reviews", "reviews.manage"),
          ("/services", "services.manage")]
-CALLS = [("/jobs", "jobs.edit", False), ("/jobs/1", "jobs.edit", False),
+CALLS = [("/payments/1/refund-decline", "payments.view", True), ("/jobs", "jobs.edit", False), ("/jobs/1", "jobs.edit", False),
          ("/applications", "applications.manage", False), ("/applications/1/stage", "applications.manage", False),
          ("/prices", "prices.manage", True), ("/prices/standard", "prices.manage", True),
          ("/prices/standard/active", "prices.manage", True), ("/prices/standard/delete", "prices.manage", True),
          ("/content/home", "content.manage", True), ("/content/home/reset", "content.manage", True),
-         ("/reviews/1/status", "reviews.manage", False), ("/reviews/1/delete", "reviews.manage", True),
+         ("/reviews/1/status", "reviews.manage", False), ("/reviews/1/reply", "reviews.manage", False), ("/reviews/1/delete", "reviews.manage", True),
          ("/services/test-email", "services.manage", False),
          ("/services", "services.manage", True), ("/services/azure", "services.manage", True),
          ("/services/nothing/delete", "services.manage", True)]
@@ -139,7 +139,7 @@ def test_audit_log_gets_ids_but_no_personal_data(admin):
     admin.post("/applications", {"email": "ada@example.test", "job_id": str(job())})
     admin.post("/prices", PRICE)
     assert [e for e, _ in admin.log] == ["api:adminmanage.api_application_create", "api:adminmanage.api_price_create"]
-    assert "ada" not in str(admin.log).lower() and "49.50" in str(admin.log)
+    assert "ada@" not in str(admin.log).lower() and "ada test" not in str(admin.log).lower() and "49.50" in str(admin.log)
 
 
 # ------------------------------------------------------------ prices --

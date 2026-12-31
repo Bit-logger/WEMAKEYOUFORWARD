@@ -43,12 +43,14 @@ SMTP under Supabase -> Authentication -> Emails.
 | `ADMIN_WEBAUTHN_RP_ID` / `ADMIN_WEBAUTHN_ORIGINS` | `www.your-domain.com` / `https://www.your-domain.com` | **Yes** |
 | `WEB_CONCURRENCY` | `2` per CPU + 1 at most; `2` on a 1-CPU plan (default 4) | Recommended |
 | `SCM_DO_BUILD_DURING_DEPLOYMENT` | `true` (Azure installs `requirements.txt`) | **Yes on Azure** |
-| `JOBFLEX_DEMO_MODE` | empty. Never `1` on the live site | - |
+| `JOBFLEX_DEMO_MODE` | empty: the test shortcuts are on only with `python app.py` or `flask run`. Never `1` on the live site | - |
 | `JOB_POST_PRICE` | default `29` (AUD). Counts only until the price is saved on the admin Prices page ([ADMIN_CONTROL.md](ADMIN_CONTROL.md)) | Optional |
 | `SEARCH_INDEXING` | `1` from launch day. Empty before: then Google is told not to list the site | **Yes, at launch** |
 | `LOCATION_SCOPE` | `AU` or `WORLD`; an admin can change it later | Optional |
 | `ADMIN_ALLOWED_IPS` | only these addresses can open the admin pages | Optional |
+| `ALERT_EMAIL` | who gets an email after 10 errors within 10 minutes (at most one an hour) | Recommended |
 | `AUTH_RATE_LIMIT_PER_MINUTE`, `JOBS_CACHE_SECONDS`, `STATIC_MAX_AGE` | defaults `20`, `10`, `3600` | Optional |
+| `PAGE_RATE_LIMIT_PER_MINUTE` | default `600` requests a minute from one internet address, half of that for one account | Optional |
 | `SMTP_PORT` | `587`; VentraIP email uses `465` | Optional |
 | `SMTP_SECURITY` | `ssl` or `starttls`; empty picks `ssl` for port 465, otherwise `starttls` | Optional |
 | `SUPABASE_PASSWORD_RESET_REDIRECT_URL`, `SUPABASE_EMPLOYER_CONFIRM_REDIRECT_URL` | leave empty | Optional |
@@ -60,7 +62,8 @@ newest first, for changing key 5 without losing data). More admin settings: `doc
 
 No secrets. `AZURE_DEPLOY_ENABLED` (`true` switches deployment on), `AZURE_WEBAPP_NAME`, `AZURE_CLIENT_ID`,
 `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SITE_URL`. `SITE_URL` also switches on the site check: GitHub opens the live site
-every 15 minutes and sends an email when it or its database does not answer.
+every 15 minutes and sends an email when it or its database does not answer. If a new version does not answer after its
+deployment, the last version that worked is put back by itself and GitHub sends an email.
 
 ## One-time settings inside Supabase
 
@@ -73,7 +76,14 @@ every 15 minutes and sends an email when it or its database does not answer.
    Before the version with the AI resume generator is deployed, run `supabase/migration_012_resume_content.sql` (keeps the
    resume a job seeker created). Without it the resume can be created and downloaded, but not saved.
    Then `supabase/migration_013_order_payment.sql`. Without it invoices do not show refunds or the number of days.
+   Then `supabase/migration_015_company_and_account.sql` (there is no 014). Without it company logos, descriptions and
+   websites are not kept, and inviting colleagues, two-step login and changing an email address answer "not available yet".
+   Then `supabase/migration_016_waiting_emails.sql`. Without it an email that the mail server refused for a moment is lost
+   when the website restarts.
+   Then `supabase/migration_017_refund_requests.sql`. Without it employers can't ask for a refund on the Billing page.
+   Then `supabase/migration_018_modules_9_to_16.sql`. Without it private notes, files in messages, blocking, replies to
+   reviews and ending copied sign-ins do not work, and the admin revenue does not take refunds off.
 2. Authentication -> URL Configuration: Site URL = `PUBLIC_BASE_URL`; Redirect URLs:
-   `/seeker/reset`, `/employer/reset`, `/seeker/google/callback`, `/employer/google/callback` on that domain.
+   `/seeker/login`, `/employer/login`, `/seeker/reset`, `/employer/reset`, `/seeker/google/callback`, `/employer/google/callback` on that domain.
 3. Optional, safer against email scanners that open links: Authentication -> Emails -> Reset password, use
    `<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}">Choose a new password</a>`.

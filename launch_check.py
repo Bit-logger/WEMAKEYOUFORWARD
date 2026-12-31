@@ -18,11 +18,13 @@ DATABASE_FILES = [
     ("seeker_interview_plans", "plan", "migration_007"), ("messages", "id", "migration_008_messages_alerts"),
     ("price_plans", "id", "migration_008_admin_control"), ("company_reviews", "id", "migration_009"),
     ("seeker_basic", "seeker_id", "migration_010"), ("seeker_resumes", "content", "migration_012"),
-    ("job_orders", "days", "migration_013")]
+    ("job_orders", "days", "migration_013"),
+    ("company_invites", "id", "migration_015"), ("waiting_emails", "id", "migration_016"),
+    ("payments", "refund_requested_at", "migration_017")]
 
 # The website can't see these.
 BY_HAND = [
-    "Supabase: a backup was restored once into a test project.",
+    "Supabase: the plan has daily backups, and one was restored into a test project (docs/BACKUP_AND_RESTORE.md).",
     "Supabase, Authentication, Emails: your own mail server is set, and a sign-up and a password email arrived.",
     "Supabase, Authentication: the check for leaked passwords is on.",
     "Stripe: one small real payment and its refund worked.",
@@ -79,6 +81,8 @@ def rows():
              "domain on (orange cloud).", ADVICE),
         _row("Monitoring", not _set("APPLICATIONINSIGHTS_CONNECTION_STRING"), "Errors are recorded in Application Insights.",
              "APPLICATIONINSIGHTS_CONNECTION_STRING is not set: errors are only in the log.", ADVICE),
+        _row("Email when errors go up", not _set("ALERT_EMAIL"), "ALERT_EMAIL gets an email after 10 errors within 10 minutes.",
+             "ALERT_EMAIL is not set: nobody hears about errors until somebody looks.", ADVICE),
         _row("AI answers", not _set("GROQ_API_KEY"), "The key is set.",
              "GROQ_API_KEY is not set: people get the basic built-in answers.", ADVICE)]
     return sorted(out, key=lambda r: list(STATES).index(r["state"]))

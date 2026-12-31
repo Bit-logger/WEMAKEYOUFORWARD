@@ -6,18 +6,20 @@ Needs supabase/migration_008; until it has been run both lists are simply empty.
 import logging
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for
 
 import auth_common
 import au_time
 import data
 import encryption
 import job_store
+import message_files
 import security
 import seeker_store
 import settings_store
+import validators as v
 from account import ROLES, signed_in
-from db import get_db, schema_missing
+from db import Unavailable, get_db, schema_missing
 
 log = logging.getLogger(__name__)
 bp = Blueprint("inbox", __name__)
@@ -27,7 +29,7 @@ MESSAGE_LIMIT = 25          # messages each side may send about one application;
 
 @bp.before_request
 def _check_csrf():
-    if request.method == "POST" and auth_common.csrf_failed():
+    if request.method == "POST" and not request.path.startswith("/api/") and auth_common.csrf_failed():     # /api/: see app.py
         return auth_common.csrf_bounce("index")
 
 
@@ -68,14 +70,18 @@ def notify(role, account_id, kind, title, body="", link="", application_id=None,
     except Exception as exc:
         log.warning("Notification not saved (%s). Run supabase/migration_008.", type(exc).__name__)
     try:
-        rows = get_db().table(f"{role}s").select("*").eq("id", account_id).limit(1).execute().data
-        if rows and rows[0].get("email_notifications") is not False and not rows[0].get("is_demo"):
+        people = get_db().table(f"{role}s").select("*").eq("id", account_id).limit(1).execute().data or []
+        if role == "employer":
+            people += job_store.colleagues(account_id)
+        people = [p["email"] for p in people if p.get("email_notifications") is not False and not p.get("is_demo")]
+        if people:
             base = auth_common.public_base()
             text = "\n\n".join(filter(None, [
                 "Hello,", body or title, email_only,
                 f"Open JOBFLEX: {base}{link}" if base else "Log in to JOBFLEX to see it.",
                 "You can turn these emails off" + (f": {base}/{role}/account" if base else " in your account settings.")]))
-            auth_common.in_background(auth_common.email_with_retry, rows[0]["email"], title, text)
+            for address in people:
+                auth_common.in_background(auth_common.email_with_retry, address, title, text)
     except Exception as exc:
         log.warning("Notification email not sent (%s)", type(exc).__name__)
 
@@ -117,6 +123,47 @@ def _conversation(role, me, application_id):
     return (application, job) if job else None
 
 
+class MessagesUnavailable(Unavailable):
+    message = "Your messages can't be loaded right now. Please try again."
+
+
+def _or_nothing(read, nothing):
+    """read(); `nothing` while the tables do not exist yet. Any other database problem is said, not hidden."""
+    try:
+        return read()
+    except Exception as exc:
+        if schema_missing(exc):
+            return nothing
+        if isinstance(exc, Unavailable):
+            raise
+        log.error("Messages could not be read (%s)", type(exc).__name__)
+        raise MessagesUnavailable from exc
+
+
+def blocked_by(application_id):
+    """The sides ("employer", "seeker") that blocked this conversation."""
+    return _or_nothing(lambda: {r["blocked_by"] for r in get_db().table("conversation_blocks").select("blocked_by")
+                                .eq("application_id", application_id).execute().data or []}, set())
+
+
+def set_block(role, application_id, on):
+    table = get_db().table("conversation_blocks")
+    if on:
+        table.upsert({"application_id": application_id, "blocked_by": role}, on_conflict="application_id,blocked_by").execute()
+    else:
+        table.delete().eq("application_id", application_id).eq("blocked_by", role).execute()
+
+
+def report(role, application, job, reason):
+    """Put the conversation on the admin's list of reports. True when it is a new report. No message is copied."""
+    side = "job seeker" if role == "seeker" else "employer"
+    target = f"Conversation no. {application['id']}, reported by the {side}: {job['title']} at {job['company']}"
+    if get_db().table("admin_reports").select("id").eq("target", target).eq("status", "Open").limit(1).execute().data:
+        return False
+    get_db().table("admin_reports").insert({"type": "Conversation", "reason": reason, "target": target}).execute()
+    return True
+
+
 def _messages(application_ids):
     """Messages of these applications, oldest first."""
     out = []
@@ -134,7 +181,8 @@ def _people(role, me):
     out = {}
     for application in seeker_store.get_applications(me["id"]):
         if job := data.get_job(application["job_id"]):
-            out[application["id"]] = {"name": job["company"], "job": job["title"], "initials": job["company_initials"]}
+            out[application["id"]] = {"name": job["company"], "job": job["title"], "initials": job["company_initials"],
+                                       "logo": job.get("company_logo")}
     return out
 
 
@@ -147,22 +195,31 @@ def clean_body(value):
     return (value if isinstance(value, str) else "").replace("\r\n", "\n").strip()
 
 
-def send_message(role, me, application, job, body):
-    """Used by the page and the API. Returns (HTTP status, error message or None)."""
-    if not body:
+def send_message(role, me, application, job, body, upload=None):
+    """Used by the page and the API. upload: a file from the form. Returns (HTTP status, error message or None)."""
+    if not body and not upload:
         return 422, "Write a message first."
     if len(body) > MAX_MESSAGE:
         return 422, f"Messages can have up to {MAX_MESSAGE:,} characters."
     if security.too_often(("message", role, me["id"]), 20):
         return 429, "You're sending messages too quickly. Please wait a minute."
+    file = {}
     try:
+        if blocked := blocked_by(application["id"]):
+            return 403, ("You blocked this conversation. Unblock it to write again." if role in blocked else
+                         "This conversation is closed, so your message was not sent.")
         sent = get_db().table("messages").select("id").eq("application_id", application["id"]).eq("sender", role) \
             .limit(MESSAGE_LIMIT).execute().data or []
         if len(sent) >= MESSAGE_LIMIT:
             return 409, f"You have sent all {MESSAGE_LIMIT} messages for this application. Continue by email or phone."
+        file = message_files.save(application["id"], upload) if upload else {}
         get_db().table("messages").insert(encryption.encrypt_row("messages", {
-            "application_id": application["id"], "sender": role, "body": body})).execute()
+            "application_id": application["id"], "sender": role, "body": body, **file})).execute()
+    except message_files.FileError as exc:
+        return 422, str(exc)
     except Exception as exc:
+        if file:
+            message_files.remove([file["file_path"]])       # never leave a file that no message shows
         log.error("Message not saved (%s)", type(exc).__name__)
         return 503, "Your message was not sent. Please try again."
     other = "seeker" if role == "employer" else "employer"
@@ -175,14 +232,9 @@ def send_message(role, me, application, job, body):
 @bp.get(f"/{ROLES}/messages")
 @signed_in
 def messages(role, me):
-    people = _people(role, me)
-    try:
-        latest = {m["application_id"]: m for m in _messages(list(people))}
-        unread = {r["link"] for r in _unread(role, me["id"]).eq("kind", "message").execute().data or []}
-    except Exception as exc:
-        if not schema_missing(exc):
-            raise
-        latest, unread = {}, set()
+    people = _or_nothing(lambda: _people(role, me), {})
+    latest = _or_nothing(lambda: {m["application_id"]: m for m in _messages(list(people))}, {})
+    unread = _or_nothing(lambda: {r["link"] for r in _unread(role, me["id"]).eq("kind", "message").execute().data or []}, set())
     rows = [{**people[i], "id": i, "last": m, "unread": conversation_link(role, i) in unread}
             for i, m in sorted(latest.items(), key=lambda item: -item[1]["id"])]
     return render_template("inbox/messages.html", role=role, rows=rows)
@@ -199,19 +251,66 @@ def conversation(role, me, application_id):
     draft = ""
     if request.method == "POST":
         draft = clean_body(request.form.get("body"))
-        _status, error = send_message(role, me, application, job, draft)
+        upload = request.files.get("file")
+        _status, error = send_message(role, me, application, job, draft, upload if upload and upload.filename else None)
         if not error:
             return redirect(here)
         flash(error, "error")
+    thread = read_thread(role, me, application_id)
+    person = _people(role, me).get(application_id) or {"name": "Conversation", "job": job["title"], "initials": "?"}
+    return render_template("inbox/conversation.html", role=role, thread=thread, person=person, job=job, draft=draft, application_id=application_id,
+                           max_message=MAX_MESSAGE, message_limit=MESSAGE_LIMIT, left=messages_left(role, thread),
+                           blocked=blocked_by(application_id), file_types=message_files.TYPES, accept=message_files.ACCEPT)
+
+
+def read_thread(role, me, application_id):
+    """The whole conversation. Reading it clears its notification."""
+    thread = _or_nothing(lambda: _messages([application_id]), [])
     try:
-        thread = _messages([application_id])
         _mark_read(role, me["id"], link=conversation_link(role, application_id))
     except Exception as exc:
-        log.warning("Messages not available (%s)", type(exc).__name__)
-        thread = []
-    person = _people(role, me).get(application_id) or {"name": "Conversation", "job": job["title"], "initials": "?"}
-    return render_template("inbox/conversation.html", role=role, thread=thread, person=person, job=job, draft=draft,
-                           max_message=MAX_MESSAGE, message_limit=MESSAGE_LIMIT, left=messages_left(role, thread))
+        log.warning("Notification not marked as read (%s)", type(exc).__name__)
+    return thread
+
+
+@bp.get(f"/{ROLES}/messages/<int:application_id>/file/<int:message_id>")
+@signed_in
+def message_file(role, me, application_id, message_id):
+    """A file from a conversation this account belongs to."""
+    if not _conversation(role, me, application_id):
+        abort(404)
+    message = next((m for m in _or_nothing(lambda: _messages([application_id]), []) if m["id"] == message_id), None)
+    if not message or not message.get("file_path"):
+        abort(404)
+    try:
+        return redirect(message_files.link(message))
+    except Exception as exc:
+        log.error("Message file could not be opened (%s)", type(exc).__name__)
+        raise MessagesUnavailable from exc
+
+
+@bp.post(f"/api/{ROLES}/messages/<int:application_id>/block")
+@bp.post(f"/api/{ROLES}/messages/<int:application_id>/report")
+@signed_in
+def api_conversation_action(role, me, application_id):
+    found, body = _conversation(role, me, application_id), request.get_json(silent=True) or {}
+    if not found:
+        return jsonify({"ok": False, "error": "Application not found."}), 404
+    try:
+        if request.path.endswith("/block"):
+            if not isinstance(body.get("blocked"), bool):
+                return jsonify({"ok": False, "error": "Send blocked as true or false."}), 400
+            set_block(role, application_id, body["blocked"])
+            return jsonify({"ok": True, "message": "Blocked. Nobody can write here now." if body["blocked"] else "Unblocked."})
+        reason = v.clean_text(body.get("reason"), 500)
+        if len(reason) < 5:
+            return jsonify({"ok": False, "error": "Say what is wrong in a few words."}), 400
+        new = report(role, *found, reason)
+        return jsonify({"ok": True, "message": "Thank you. Our team will look at this." if new
+                        else "You have already reported this conversation."}), 201 if new else 200
+    except Exception as exc:
+        log.error("Conversation not changed (%s). Has supabase/migration_018 been run?", type(exc).__name__)
+        return jsonify({"ok": False, "error": "This is not available right now. Please try again later."}), 503
 
 
 # --------------------------------------------- what happened to an application --
@@ -222,6 +321,7 @@ def new_application(job):
 
 
 def application_withdrawn(job):
+    """Tell the employer. Without a name: notifications are stored unencrypted."""
     notify("employer", job.get("employer_id"), "application", f"An applicant withdrew: {job['title']}",
            f"Someone withdrew their application for your {job['title']} job. It is no longer on your applicants board.",
            f"/applicants?job={job['id']}#withdrawn", once=True)       # its own link: "new applicant" must not hide it
@@ -237,7 +337,8 @@ def application_removed(application, job):
 JOB_NEWS = {
     "Approved": ("Your job is online", "JOBFLEX approved your {title} job. Job seekers can see it now."),
     "Rejected": ("Your job was not approved", "JOBFLEX took your {title} job offline because it was not approved. "
-                 "You can correct it and send it again from your dashboard."),
+                 "You can correct it and send it again from your dashboard. The paid days stand still for up to 2 days "
+                 "while it waits."),
     "Suspended": ("Your job was suspended", "JOBFLEX suspended your {title} job. Job seekers can't see it."),
     "Review": ("Your job is being reviewed", "JOBFLEX is reviewing your {title} job. Job seekers can't see it until that is done."),
     "Deleted": ("Your job was deleted", "JOBFLEX deleted your {title} job and its applications."),
@@ -307,4 +408,4 @@ def stage_changed(application, job, stage, extra=""):
         title, body = STAGE_NEWS[stage]
         body = body.format(company=job["company"], title=job["title"])
         notify("seeker", application["seeker_id"], "stage", f"{title}: {job['title']}", f"{body} {extra}".strip(),
-               f"/seeker/applications#application-{application['id']}", application["id"])
+               f"/seeker/applications?application={application['id']}#application-{application['id']}", application["id"])

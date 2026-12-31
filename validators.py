@@ -3,6 +3,7 @@ Input validation for employer registration and company profile forms.
 Pure functions — no Flask imports — so they are easy to unit test.
 """
 import re
+from urllib.parse import urlsplit
 
 # ISO code, display name, international dial code - every country, with popular markets first.
 _PINNED = ["AU", "IN", "US", "GB", "CA", "NZ", "SG", "AE", "DE", "FR", "IE", "ZA"]
@@ -30,6 +31,9 @@ COUNTRY_BY_CODE = {c["code"]: c for c in COUNTRIES}
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}$")
 
 
+_HOST_RE = re.compile(r"^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$")
+
+
 def sanitize_html(value):
     """Strip or neutralize executable scripts, event handlers, and javascript: protocols."""
     if not value:
@@ -47,7 +51,7 @@ def sanitize_html(value):
 
 
 def normalise_email(value):
-    return (value or "").strip().lower()
+    return value.strip().lower() if isinstance(value, str) else ""
 
 
 def validate_email(email):
@@ -82,6 +86,7 @@ _THROWAWAY_DOMAINS = {
     "tempemail.com", "tempinbox.com", "tempmail.com", "tempmail.dev", "tempmail.net", "tempmail.plus", "tempmailo.com",
     "tempr.email", "throwawaymail.com", "trash-mail.com", "trashmail.com", "trashmail.de", "trashmail.net", "trbvm.com",
     "wegwerfmail.de", "yopmail.com", "yopmail.fr", "yopmail.net",
+    "1secmail.com", "1secmail.net", "1secmail.org", "luxusmail.org",
 }
 THROWAWAY_ERROR = "Temporary email addresses can't be used. Enter an address you will keep, so that employers can reach you."
 COMPANY_EMAIL_ERROR = ("Use your company email address, like you@yourcompany.com. Personal addresses such as Gmail, "
@@ -143,9 +148,55 @@ def validate_new_password(password):
     return None
 
 
+def check_same_password(errors, password, again):
+    """Adds the error of the "Confirm password" field. Only when the password itself is fine: one message at a time.
+    again is None when the password was not asked for twice."""
+    if again is not None and "password" not in errors and password != again:
+        errors["password_confirm"] = "The two passwords are not the same." if again else "Enter the password again."
+    return errors
+
+
+KEYBOARD_ROWS = ("qwertyuiop", "asdfghjkl", "zxcvbnm")
+
+
+def validate_job_role(value):
+    """Refuses what can't be a job title: nothing, only signs, or a run along the keyboard. "HR" and "CNC" are real."""
+    letters = "".join(c for c in value if c.isalpha()).lower()
+    if not value:
+        return "Job role is required."
+    if len(letters) < 2 or len(set(letters)) < 2 or len(letters) >= 4 and any(letters in row for row in KEYBOARD_ROWS):
+        return "Enter a real job title, like Nurse or Data Engineer."
+    return None
+
+
 def clean_text(value, max_len):
     """Trim and collapse internal whitespace."""
     return re.sub(r"\s+", " ", (value if isinstance(value, str) else "").strip())[:max_len]
+
+
+def clean_block(value, max_len):
+    """Text of several lines: spaces at the ends and more than one empty line are removed."""
+    lines = [" ".join(x.split()) for x in (value if isinstance(value, str) else "").strip().splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines))[:max_len]
+
+
+def clean_website(value):
+    """(address, error message). "www.company.com" becomes https://www.company.com."""
+    url = (value if isinstance(value, str) else "").strip()
+    if not url:
+        return "", None
+    if "://" not in url:
+        url = "https://" + url
+    wrong = "Enter a website address, like www.company.com."
+    try:
+        parts = urlsplit(url)
+        host, _port = parts.hostname or "", parts.port
+    except ValueError:
+        return url, wrong
+    if parts.scheme not in ("http", "https") or parts.username is not None or len(url) > 200 \
+            or any(c.isspace() or c in "\"'<>\\" for c in url) or not _HOST_RE.match(host):
+        return url, wrong
+    return url, None
 
 
 def text(body, key):

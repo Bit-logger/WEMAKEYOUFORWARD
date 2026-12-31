@@ -225,19 +225,42 @@ function animateCounter(el, target, opts = {}) {
   }
   requestAnimationFrame(tick);
 }
+// Letters on a company colour: dark ones on a light colour, so that everybody can read them.
+function inkOn(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => { const x = parseInt(hex.slice(i, i + 2), 16) / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? '#0B1230' : '#fff';
+}
 document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-bg]').forEach((el) => {
-    if (el.dataset.bg) el.style.backgroundColor = el.dataset.bg;
+    if (el.dataset.bg) { el.style.backgroundColor = el.dataset.bg; el.style.color = inkOn(el.dataset.bg); }
   });
   document.querySelectorAll('[data-color]').forEach((el) => {
     const c = el.dataset.color;
     if (c) { el.style.backgroundColor = c + '22'; el.style.color = c; }
   });
   document.querySelectorAll('[data-company-color]').forEach((el) => {
-    if (el.dataset.companyColor) el.style.setProperty('--company-color', el.dataset.companyColor);
+    if (el.dataset.companyColor) { el.style.setProperty('--company-color', el.dataset.companyColor); el.style.color = inkOn(el.dataset.companyColor); }
   });
   document.querySelectorAll('[data-counter]').forEach((el) => {
     const target = parseInt(el.dataset.counter, 10) || 0;
     animateCounter(el, target, { prefix: el.dataset.prefix || '', suffix: el.dataset.suffix || '' });
   });
 });
+
+// ---------------------------------------------------------------- Bell and message numbers, without a reload
+(function () {
+  const badges = document.querySelectorAll('[data-unread]');
+  if (!badges.length) return;
+  window.setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const res = await fetch('/api/unread', { credentials: 'same-origin' });
+      const data = await res.json();
+      if (data.ok) badges.forEach((el) => {
+        const n = data[el.dataset.unread] || 0;
+        el.textContent = n < 100 ? n : '99+';
+        el.hidden = !n;
+      });
+    } catch (e) { /* no connection: the next try may work */ }
+  }, 60000);
+})();

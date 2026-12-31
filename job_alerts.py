@@ -7,6 +7,7 @@ import logging
 import re
 import threading
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
@@ -62,6 +63,62 @@ def keywords_match(keywords, job):
         or set(wanted.split()) <= set(_norm(job["company"]).split())
 
 
+def relevance(keywords, job):
+    """How well a job that keywords_match() found fits: the exact words in the title first, skill or company last."""
+    wanted, title = _norm(keywords).split(), _norm(job["title"])
+    if not wanted or not title_matches(keywords, title):
+        return 0
+    words = title.split()
+    points = sum(6 if w in words else 4 if w is wanted[-1] and any(t.startswith(w) for t in words) else 3 for w in wanted)
+    return points + (5 if " ".join(wanted) in title else 0) + (2 if title.startswith(wanted[0]) else 0)
+
+
+def ordered(jobs, keywords="", sort=""):
+    """For the Discover Jobs page: "newest", "salary", or what fits best."""
+    if sort == "newest":
+        return sorted(jobs, key=lambda j: j["posted_days_ago"])
+    if sort == "salary":
+        return sorted(jobs, key=lambda j: -j["salary_max"])
+    if _norm(keywords):
+        return sorted(jobs, key=lambda j: (-relevance(keywords, j), not j["featured"]))
+    return sorted(jobs, key=lambda j: (not j["featured"], not j["urgent"], j["posted_days_ago"]))
+
+
+def _mistakes(a, b, most):
+    """How many typing mistakes make a into b: a letter too many, missing, wrong, or two swapped. most + 1 = too many."""
+    if abs(len(a) - len(b)) > most:
+        return most + 1
+    before, row = [], list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        two_back, before, row = before, row, [i]
+        for j, y in enumerate(b, 1):
+            cost = min(before[j] + 1, row[j - 1] + 1, before[j - 1] + (x != y))
+            if i > 1 and j > 1 and x == b[j - 2] and a[i - 2] == y:
+                cost = min(cost, two_back[j - 2] + 1)
+            row.append(cost)
+    return row[-1]
+
+
+def corrected(keywords, jobs):
+    """The search without its typing mistakes ("pyhton" -> "python"), or "" when it finds jobs as it is or no better one
+    is found. Words come from the jobs themselves. Short words are left alone: one letter makes them another word."""
+    typed = _norm(keywords).split()
+    if not typed or any(keywords_match(keywords, j) for j in jobs):
+        return ""
+    known = Counter(w for j in jobs for w in _norm(" ".join([j["title"], j["company"], *j["tags"]])).split())
+    out = []
+    for word in typed:
+        most = 0 if len(word) < 4 else 1 if len(word) < 8 else 2
+        if word not in known and word not in SYNONYMS and most:
+            near = [(_mistakes(word, w, most), -n, w) for w, n in known.items() if w[0] == word[0] and len(w) > 3]
+            best = min(near, default=(most + 1,))
+            if best[0] <= most:
+                word = best[2]
+        out.append(word)
+    better = " ".join(out)
+    return better if better != " ".join(typed) and any(keywords_match(better, j) for j in jobs) else ""
+
+
 def place_words(location, mode=""):
     """The words a job's place can be found by, with both names of an Australian state."""
     place = f" {_norm(location)} "
@@ -80,7 +137,7 @@ def place_matches(wanted, location, mode=""):
 
 
 def matches(search, job):
-    """The same rules as the Discover Jobs page (discover-jobs-reference.js)."""
+    """The one set of rules for the Discover Jobs page, the API and the job alerts."""
     f = search.get("filters") or {}
     if not keywords_match(search.get("keywords"), job):
         return False
@@ -193,6 +250,7 @@ def keep_checking(app, pause=60):
             with app.app_context():
                 if app.config["SUPABASE_CONFIGURED"]:
                     check_soon()
+                    auth_common.in_background(auth_common.send_waiting_emails)
     threading.Thread(target=loop, daemon=True, name="job-alerts").start()
 
 

@@ -1,29 +1,29 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Edit job' if posted else 'Edit draft' if draft else 'Post a Job' }} — JOBFLEX{% endblock %}
+{% block title %}{{ 'Edit job' if posted else 'Copy a job' if copied else 'Edit draft' if draft else 'Post a Job' }} — JOBFLEX{% endblock %}
 {% import "_questions.html" as questions_ui %}
 {% block content %}
 
 <div class="max-w-3xl mx-auto px-5 md:px-8 py-8 md:py-10">
   <div class="flex items-center gap-3 mb-2">
     <span class="icon-badge icon-badge-mint w-10 h-10"><i data-lucide="plus-circle" class="w-5 h-5"></i></span>
-    <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">{{ 'Correct your job' if resend else 'Edit your job' if posted else 'Edit your draft' if draft else 'Post a job' }}</h1>
+    <h1 class="font-display text-2xl md:text-3xl font-bold text-cream tracking-tight">{{ 'Correct your job' if resend else 'Edit your job' if posted else 'Copy a job' if copied else 'Edit your draft' if draft else 'Post a job' }}</h1>
   </div>
-  <p class="text-sm text-cream/50 mb-8">{% if resend %}You have already paid for this job. Correct it and send it again: JOBFLEX checks it before it goes online.{% elif posted %}Your changes are shown right away and cost nothing. The title, location and industry stay as they were paid for.{% else %}It takes about 3 minutes. You can review everything before it goes live.{% endif %}</p>
+  <p class="text-sm text-cream/65 mb-8">{% if resend %}You have already paid for this job. Correct it and send it again: JOBFLEX checks it before it goes online.{% elif posted %}Your changes are shown right away and cost nothing. The title, location and industry stay as they were paid for.{% elif copied %}This is a new job with the text of “{{ draft.title }}”. Change what is different. The old job stays as it is.{% else %}It takes about 3 minutes. You can review everything before it goes live.{% endif %}</p>
 
   <!-- Stepper -->
   <div class="flex items-center mb-9" id="wizard-stepper">
     {% for step in ['Job Details', 'Preferences', 'Review'] + ([] if resend or posted else ['Payment']) %}
     <div class="flex items-center {{ '' if loop.last else 'flex-1' }}">
       <div class="flex flex-col items-center gap-2" data-step-indicator="{{ loop.index }}">
-        <div class="w-8 h-8 rounded-full border-2 border-white/20 flex items-center justify-center font-display font-bold text-xs text-cream/40 step-circle">{{ loop.index }}</div>
-        <span class="text-xs text-cream/50 whitespace-nowrap step-label">{{ step }}</span>
+        <div class="w-8 h-8 rounded-full border-2 border-white/20 flex items-center justify-center font-display font-bold text-xs text-cream/65 step-circle">{{ loop.index }}</div>
+        <span class="text-xs text-cream/65 whitespace-nowrap step-label">{{ step }}</span>
       </div>
       {% if not loop.last %}<div class="flex-1 h-0.5 bg-white/15 mx-2 mb-5 step-line"></div>{% endif %}
     </div>
     {% endfor %}
   </div>
 
-  <form id="post-job-form" class="card p-6 md:p-8" data-account="{{ employer_user.id }}" {% if resend or posted %}data-paid="{{ 'Send again' if resend else 'Save changes' }}"{% endif %} {% if draft %}data-draft='{{ draft|tojson|forceescape }}'{% endif %}>
+  <form id="post-job-form" class="card p-6 md:p-8" data-account="{{ employer_user.id }}" {% if resend or posted %}data-paid="{{ 'Send again' if resend else 'Save changes' }}"{% endif %} {% if copied %}data-copied{% endif %} {% if draft %}data-draft='{{ draft|tojson|forceescape }}'{% endif %}>
     <!-- STEP 1 -->
     <div data-step="1">
       <h2 class="font-display font-semibold text-lg text-navy mb-5">Job details</h2>
@@ -174,6 +174,7 @@
 
 {% endblock %}
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/geo-picker.js') }}" defer></script>
 <script src="{{ url_for('static', filename='js/questions.js') }}"></script>
 <script src="{{ url_for('static', filename='js/employer.js') }}"></script>
 {% endblock %}
