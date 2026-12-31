@@ -381,6 +381,19 @@ def set_status(job, status):
     update_job(job["id"], **values)
 
 
+def decide_unchanged(job, status):
+    """A decision by automation (admin_auto.py). False when anyone changed the ad since it was read: then nothing happens.
+    The paid time stands still while an ad waits for the admin, as after a rejection."""
+    values = {"status": status, **after_rejection(job, "Approved" if status == "Approved" else "Rejected"),
+              "updated_at": _now().isoformat()}
+    if status == "Approved":
+        values["published_at"] = job.get("published_at") or _now().isoformat()
+    rows = _write_job(values, lambda vals: get_db().table("jobs").update(vals).eq("id", job["id"])
+                      .eq("status", job["status"]).eq("updated_at", job["updated_at"]).execute().data)
+    _invalidate()
+    return bool(rows)
+
+
 def update_job(job_id, **fields):
     values = {k: v for k, v in fields.items() if k in JOB_COLUMNS}
     if values:

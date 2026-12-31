@@ -1,0 +1,39 @@
+{% extends "admin_manage/_page.html" %}
+{% import "admin_manage/_people.html" as people %}
+{% block page_title %}Insights{% endblock %}
+{% block intro %}Where job seekers and job ads meet, and where they don’t.{% endblock %}
+{% block top_action %}{{ people.periods(periods, days) }}{% endblock %}
+{% macro job(j) %}{% if can('jobs.edit') %}<a class="ad-name" href="{{ admin_base }}/jobs/{{ j.id }}">{{ j.title }}</a>{% else %}<span class="ad-name">{{ j.title }}</span>{% endif %}<br><span class="ad-dim">{{ j.company }}, {{ j.location }}</span>{% endmacro %}
+{% block manage %}
+<div class="grid lg:grid-cols-2 gap-6 items-start">
+  <section class="ad-panel min-w-0" aria-labelledby="in-stages">
+    <div class="ad-panel-head"><h2 id="in-stages">Where applications stand</h2><span class="ad-dim">{{ '{:,}'.format(m.stages|sum(attribute=1)) }} in {{ periods[days][0] }}</span></div>
+    {% if m.stages|sum(attribute=1) %}{% set rows = [] %}{% for s, n, share in m.stages %}{% set _ = rows.append((s, n, share, share ~ '%')) %}{% endfor %}{{ people.bars(rows) }}
+    {% else %}<p class="ad-none">Nobody applied in this period.</p>{% endif %}
+  </section>
+  <section class="ad-panel min-w-0" aria-labelledby="in-places">
+    <div class="ad-panel-head"><h2 id="in-places">Where the job ads are</h2><span class="ad-dim">{{ '{:,}'.format(m.live) }} online now</span></div>
+    {% if m.places %}{% set rows = [] %}{% for name, n, width in m.places %}{% set _ = rows.append((name, n, width, '')) %}{% endfor %}{{ people.bars(rows) }}
+    {% else %}<p class="ad-none">No job ad is online.</p>{% endif %}
+  </section>
+  <section class="ad-panel min-w-0 lg:col-span-2" aria-labelledby="in-industries">
+    <div class="ad-panel-head"><h2 id="in-industries">Industries</h2><span class="ad-dim">Many applications for few ads: employers are wanted. The other way round: job seekers are wanted.</span></div>
+    <div class="ad-scroll"><table class="nx-table w-full"><thead><tr><th>Industry</th><th>Ads online</th><th>Applications, {{ periods[days][0] }}</th><th>Applications per ad</th></tr></thead>
+      <tbody>{% for r in m.industries %}<tr><td class="ad-name">{{ r.name or 'Not said' }}</td><td>{{ r.ads }}</td><td>{{ r.applications }}</td><td>{{ r.per_ad if r.per_ad is not none else 'No ad online' }}</td></tr>{% endfor %}</tbody></table></div>
+    {% if not m.industries %}<p class="ad-none">No job ads and no applications yet.</p>{% endif %}
+  </section>
+  <section class="ad-panel min-w-0" aria-labelledby="in-top">
+    <div class="ad-panel-head"><h2 id="in-top">Most applications</h2>{% if m.live_rate is not none %}<span class="ad-dim">{{ m.live_rate }}% of all views become an application</span>{% endif %}</div>
+    <div class="ad-scroll"><table class="nx-table w-full"><thead><tr><th>Job</th><th>In {{ periods[days][0] }}</th><th>Of its views</th></tr></thead>
+      <tbody>{% for r in m.top %}<tr><td>{{ job(r.job) }}</td><td>{{ r.recent }}</td><td>{{ r.rate ~ '%' if r.rate is not none else 'Not known' }}</td></tr>{% endfor %}</tbody></table></div>
+    {% if not m.top %}<p class="ad-none">Nobody applied in this period.</p>{% endif %}
+  </section>
+  <section class="ad-panel min-w-0" aria-labelledby="in-quiet">
+    <div class="ad-panel-head"><h2 id="in-quiet">Online for {{ quiet_days }} days or more, no application</h2><span class="ad-dim">{{ m.quiet_total }}</span></div>
+    <div class="ad-scroll"><table class="nx-table w-full"><thead><tr><th>Job</th><th>Online</th><th>Views</th></tr></thead>
+      <tbody>{% for j in m.quiet %}<tr><td>{{ job(j) }}</td><td class="whitespace-nowrap">{{ j.posted_days_ago }} days</td><td>{{ '{:,}'.format(j.views) }}</td></tr>{% endfor %}</tbody></table></div>
+    {% if not m.quiet %}<p class="ad-none">Every ad of that age has at least one application.</p>
+    {% elif m.quiet_total > m.quiet|length %}<p class="ad-none">The oldest {{ m.quiet|length }} are shown.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

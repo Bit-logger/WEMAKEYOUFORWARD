@@ -1,0 +1,56 @@
+{# Rows and menus shared by the overview, the lists and the detail pages. #}
+{% macro job_menu(j, can, base, next='') %}
+{% if can('jobs.moderate') or can('jobs.delete') or can('jobs.edit') %}
+<button type="button" class="ad-icon-btn" popovertarget="job-menu-{{ j.id }}" aria-label="Actions for {{ j.title }}"><i data-lucide="ellipsis-vertical"></i></button>
+<div id="job-menu-{{ j.id }}" class="ad-menu" popover>
+  {% if j.status == 'Approved' %}<a href="{{ url_for('job_details', job_id=j.id) }}" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link"></i>See it on the website</a>{% endif %}
+  {% if can('jobs.edit') %}<a href="{{ base }}/jobs/{{ j.id }}"><i data-lucide="pencil"></i>Edit</a>{% endif %}
+  {% if can('jobs.moderate') and j.status not in ('Draft', 'Expired') %}
+  {% for action, label, icon, status in [('approve', 'Approve', 'check', 'Approved'), ('review', 'Take offline for review', 'eye-off', 'Review'), ('reject', 'Reject', 'x', 'Rejected'), ('suspend', 'Suspend', 'ban', 'Suspended')] if j.status != status %}
+  <button type="button" data-moderate-id="{{ j.id }}" data-moderate-action="{{ action }}" data-title="{{ j.title }}"><i data-lucide="{{ icon }}"></i>{{ label }}</button>
+  {% endfor %}
+  {% endif %}
+  {% if can('jobs.delete') %}<hr><button type="button" class="is-danger" data-moderate-id="{{ j.id }}" data-moderate-action="delete" data-title="{{ j.title }}"{% if next %} data-next="{{ next }}"{% endif %}><i data-lucide="trash-2"></i>Delete</button>{% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro status(j, state) %}{% set label, colour = state(j) %}<span class="chip whitespace-nowrap chip-{{ colour }}">{{ label }}</span>{% endmacro %}
+
+{% macro employer_name(e) %}{{ 'Team of ' ~ e.team_of if e.team_of else e.company or 'No company yet' }}{% endmacro %}
+
+{% macro employer_rows(rows, base, full=true) %}
+{% for e in rows %}
+<tr data-user-row="employer-{{ e.id }}">
+  <td><a class="ad-name" href="{{ base }}/employers/{{ e.id }}">{{ employer_name(e) }}</a><br><span class="ad-dim break-all">{{ e.email }}</span></td>
+  {% if full %}<td>{{ e.ads }}{% if e.live %} <span class="ad-dim">({{ e.live }} online)</span>{% endif %}</td><td class="whitespace-nowrap">{{ e.last_login_at|nice_date or 'Never' }}</td>{% endif %}
+  <td class="whitespace-nowrap">{{ e.created_at|nice_date }}</td>
+  <td class="text-right">{% if not e.team_of %}<button type="button" class="btn btn-ghost btn-sm" data-employer-history="{{ e.id }}" aria-expanded="false">History</button>{% endif %}</td>
+</tr>
+{% endfor %}
+{% endmacro %}
+
+{% macro seeker_rows(rows, base, full=true) %}
+{% for s in rows %}
+<tr data-user-row="seeker-{{ s.id }}">
+  <td><a class="ad-name" href="{{ base }}/seekers/{{ s.id }}">{{ s.full_name or 'No name yet' }}</a><br><span class="ad-dim break-all">{{ s.email }}</span></td>
+  {% if full %}<td>{{ s.applications }}</td><td class="whitespace-nowrap">{{ s.last_login_at|nice_date or 'Never' }}</td>{% endif %}
+  <td class="whitespace-nowrap">{{ s.created_at|nice_date }}</td>
+</tr>
+{% endfor %}
+{% endmacro %}
+
+{% macro bars(rows, unit='') %}
+{# rows: [(name, number, length in percent, share as text)] #}
+<ul class="ad-bars">{% for name, n, width, share in rows %}
+  <li><span class="break-words">{{ name }}</span><span class="ad-bar" {{ ('style="width:' ~ width|int ~ '%"')|safe }}{% if not n %} hidden{% endif %}></span>{% if not n %}<span></span>{% endif %}<b>{{ '{:,}'.format(n) }}{% if share %} <small>{{ share }}</small>{% endif %}</b></li>{% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro periods(all, days) %}
+<div class="ad-periods" role="group" aria-label="Period">{% for d, p in all.items() %}<a href="?days={{ d }}"{% if d == days %} aria-current="true"{% endif %}>{{ p[0] }}</a>{% endfor %}</div>
+{% endmacro %}
+
+{% macro export(kind, can, perm, what) %}
+{% if can(perm) %}<button type="button" class="btn btn-outline" data-export="{{ kind }}"{% if what %} data-confirm="Download the list of {{ what }}? The file holds personal data. Keep it safe and delete it when you no longer need it."{% endif %}><i data-lucide="download" class="w-4 h-4"></i> Download</button>{% endif %}
+{% endmacro %}

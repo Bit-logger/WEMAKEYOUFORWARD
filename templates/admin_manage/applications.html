@@ -1,7 +1,9 @@
 {% extends "admin_manage/_page.html" %}
 {% import "admin_manage/_ui.html" as ui %}
+{% import "admin_manage/_people.html" as people %}
 {% block page_title %}Applications{% endblock %}
 {% block intro %}{{ total }} application{{ '' if total == 1 else 's' }}{% if job_id %} for job no. {{ job_id }}{% endif %}{% if seeker_id %} from one person{% endif %}{% if job_id or seeker_id %} · <a class="underline" href="{{ admin_base }}/applications">show all</a>{% endif %}{% endblock %}
+{% block top_action %}{{ people.export('applications', can, 'applications.manage', 'all applications') }}{% endblock %}
 {% macro stage(a, place) %}
 <select data-admin-change="/api/admin/applications/{{ a.id }}/stage" data-name="stage" aria-label="Stage of {{ a.who }}" id="stage-{{ place }}-{{ a.id }}" class="text-sm border border-grey-line rounded-xl px-3 py-2">
   {% for s in stages %}<option{{ ' selected' if s == a.stage }}>{{ s }}</option>{% endfor %}

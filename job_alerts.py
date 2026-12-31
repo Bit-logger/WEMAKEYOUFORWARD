@@ -1,6 +1,6 @@
 """Saved searches and job alerts: one saved search is both. A frequency other than "off" turns it into an alert.
 
-run_due() starts after jobs are published and every 15 minutes: gunicorn.conf.py starts keep_checking() in each server
+The checks start after jobs are published and every 15 minutes: gunicorn.conf.py starts keep_checking() in each server
 process, and without gunicorn an ordinary page view starts the check. Claiming each alert in the database stops two servers sending it twice.
 """
 import logging
@@ -254,9 +254,19 @@ def keep_checking(app, pause=60):
     threading.Thread(target=loop, daemon=True, name="job-alerts").start()
 
 
+def check_then_send():
+    """Automation first: nobody should get an alert about an ad that it takes offline."""
+    import admin_auto
+    try:
+        admin_auto.run()
+    except Exception as exc:
+        log.error("Automation did not run (%s)", type(exc).__name__)
+    run_due()
+
+
 def start():
     _last_check["at"] = time.monotonic()
-    auth_common.in_background(run_due)
+    auth_common.in_background(check_then_send)
     auth_common.in_background(inbox.job_end_notices)
 
 

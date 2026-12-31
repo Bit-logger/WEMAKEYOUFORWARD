@@ -1,0 +1,50 @@
+{% extends "admin_manage/_page.html" %}
+{% import "admin_manage/_people.html" as people %}
+{% block page_title %}{{ people.employer_name(e) }}{% endblock %}
+{% block intro %}Employer number {{ e.id }}, registered {{ e.created_at|nice_date }}{% endblock %}
+{% block top_action %}<div class="flex flex-wrap gap-2">
+  {% if not e.team_of %}<button type="button" class="btn btn-primary" data-employer-message="{{ e.id }}" data-email="{{ e.email }}"><i data-lucide="mail" class="w-4 h-4"></i> Write a message</button>{% endif %}
+  <button type="button" class="btn btn-outline !text-rose" data-delete-user="{{ e.id }}" data-user-type="employer" data-email="{{ e.email }}" data-next="{{ admin_base }}/employers">Delete</button></div>{% endblock %}
+{% block manage %}
+<div class="grid lg:grid-cols-[1fr_340px] gap-6 items-start">
+  <div class="space-y-6 min-w-0">
+    <section class="ad-panel" aria-labelledby="ad-ads">
+      <div class="ad-panel-head"><h2 id="ad-ads">Job ads</h2><span class="ad-dim">{{ e.jobs|length }} in all, {{ e.live }} online</span></div>
+      <div class="ad-scroll"><table class="nx-table w-full">
+        <thead><tr><th>Job</th><th>Status</th><th>Views</th><th>Applications</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>{% for j in e.jobs %}<tr>
+          <td>{% if can('jobs.edit') %}<a class="ad-name" href="{{ admin_base }}/jobs/{{ j.id }}">{{ j.title }}</a>{% else %}<span class="ad-name">{{ j.title }}</span>{% endif %}<br><span class="ad-dim">{{ j.location }}{% if j.ends_at %}, until {{ j.ends_at|nice_date }}{% endif %}</span></td>
+          <td>{{ people.status(j, state) }}</td><td>{{ '{:,}'.format(j.views) }}</td><td>{{ '{:,}'.format(j.applications_count) }}</td><td class="text-right">{{ people.job_menu(j, can, admin_base) }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% if not e.jobs %}<p class="ad-none">{{ 'Team members work on the job ads of their company.' if e.team_of else 'No job ad yet.' }}</p>{% endif %}
+    </section>
+    <section class="ad-panel" aria-labelledby="ad-history">
+      <div class="ad-panel-head"><h2 id="ad-history">History</h2></div>
+      {% if e.history %}<ul class="ad-timeline">{% for h in e.history %}<li><strong>{{ h.what }}</strong>{% if h.detail %}: {{ h.detail }}{% endif %}<small>{{ h.at|nice_date }}</small></li>{% endfor %}</ul>
+      {% else %}<p class="ad-none">Nothing has happened yet.</p>{% endif %}
+    </section>
+  </div>
+  <div class="space-y-6 min-w-0">
+    <section class="ad-panel" aria-labelledby="ad-about">
+      <div class="ad-panel-head"><h2 id="ad-about">Account</h2></div>
+      <dl class="ad-facts">
+        <dt>Email</dt><dd>{{ e.email }}</dd>
+        {% if e.owner_id %}<dt>Belongs to</dt><dd><a class="ad-more" href="{{ admin_base }}/employers/{{ e.owner_id }}">{{ e.team_of }}</a></dd>{% endif %}
+        {% if e.contact %}<dt>Contact</dt><dd>{{ e.contact }}</dd>{% endif %}
+        {% if e.company_row.phone %}<dt>Phone</dt><dd>{{ e.company_row.phone }}</dd>{% endif %}
+        {% if e.company_row.registered_name %}<dt>Registered as</dt><dd>{{ e.company_row.registered_name }}</dd>{% endif %}
+        <dt>Last login</dt><dd>{{ e.last_login_at|nice_date or 'Never' }}</dd>
+        <dt>Set up</dt><dd>{{ 'Finished' if e.onboarding_complete else 'Not finished' }}</dd>
+        <dt>Applications</dt><dd>{{ '{:,}'.format(e.applications) }}</dd>
+        {% if e.paid is not none %}<dt>Paid so far</dt><dd>${{ e.paid|money }}</dd>{% endif %}
+      </dl>
+    </section>
+    {% if e.team %}
+    <section class="ad-panel" aria-labelledby="ad-team">
+      <div class="ad-panel-head"><h2 id="ad-team">Team</h2></div>
+      <ul class="px-5 divide-y divide-grey-line text-sm">{% for t in e.team %}<li class="py-3 break-all"><a class="ad-more" href="{{ admin_base }}/employers/{{ t.id }}">{{ t.email }}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

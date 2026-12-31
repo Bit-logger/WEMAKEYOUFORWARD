@@ -1,8 +1,9 @@
 {% extends "admin_manage/_page.html" %}
 {% import "admin_manage/_ui.html" as ui %}
+{% import "admin_manage/_people.html" as people %}
 {% block page_title %}Jobs{% endblock %}
 {% block intro %}{{ total }} job{{ '' if total == 1 else 's' }}{% endblock %}
-{% block top_action %}<a href="{{ admin_base }}/jobs/new" class="btn btn-primary"><i data-lucide="plus" class="w-4 h-4"></i> Add a job</a>{% endblock %}
+{% block top_action %}<div class="flex flex-wrap gap-2">{{ people.export('jobs', can, 'jobs.edit', '') }}<a href="{{ admin_base }}/jobs/new" class="btn btn-primary"><i data-lucide="plus" class="w-4 h-4"></i> Add a job</a></div>{% endblock %}
 {% macro actions(j) %}
   <a class="btn btn-outline btn-sm" href="{{ admin_base }}/jobs/{{ j.id }}">Edit</a>
   {% if can('jobs.delete') %}<button type="button" class="btn btn-outline btn-sm !text-rose" data-admin-post="/api/admin/jobs/{{ j.id }}/delete" data-confirm="Delete “{{ j.title }}” and all its applications? This cannot be undone.">Delete</button>{% endif %}

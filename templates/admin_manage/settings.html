@@ -1,0 +1,12 @@
+{% extends "admin_manage/_page.html" %}
+{% block page_title %}Settings{% endblock %}
+{% block intro %}These settings change the website for everybody at once.{% endblock %}
+{% block manage %}
+<section class="ad-panel p-5 flex flex-wrap items-center justify-between gap-4" id="location-scope-card" aria-labelledby="ad-scope">
+  <div class="max-w-xl"><h2 id="ad-scope" class="font-display font-semibold">Where jobs can be</h2>
+    <p class="ad-dim mt-1">Decides which places people can choose when they post a job, search for one or fill in a profile. “Australia only” lists every Australian state, region and city.</p></div>
+  <div class="ad-switch" role="radiogroup" aria-labelledby="ad-scope">
+    {% for code, label in location_scopes.items() %}<button type="button" role="radio" aria-checked="{{ 'true' if code == location_scope else 'false' }}" data-scope="{{ code }}">{{ label }}</button>{% endfor %}
+  </div>
+</section>
+{% endblock %}

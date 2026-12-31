@@ -1,9 +1,15 @@
 {% extends "base.html" %}
 {% block title %}{% block page_title %}Admin{% endblock %} — JOBFLEX{% endblock %}
 {% block head %}<meta name="robots" content="noindex, nofollow">
-<meta name="admin-base" content="{{ admin_base }}">{% endblock %}
+<meta name="admin-base" content="{{ admin_base }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">{% endblock %}
+{# Signed-in pages get the admin shell (_shell.html) instead of the header, footer and opening animation of the website. #}
+{% block body_class %}nx-dark{% if me %} nx-admin{% endif %}{% endblock %}
+{% block splash %}{% if not me %}{{ super() }}{% endif %}{% endblock %}
+{% block site_header %}{% if me %}{% include "admin_auth/_shell.html" %}{% else %}{{ super() }}{% endif %}{% endblock %}
+{% block site_footer %}{% if not me %}{{ super() }}{% endif %}{% endblock %}
 {% block content %}
-<div class="{% block width %}max-w-md{% endblock %} mx-auto px-5 py-10 md:py-14">
+<div class="{% block width %}max-w-md{% endblock %} mx-auto px-5 {{ 'md:px-8 py-6 md:py-8' if me else 'py-10 md:py-14' }}">
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
       <div class="mb-5 space-y-2" role="alert">
@@ -20,4 +26,5 @@
 {% endblock %}
 {% block demo_controls %}{% endblock %}
 {% block flash_toasts %}{% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/admin-auth.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/admin-ui.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin-auth.js') }}"></script>{% endblock %}

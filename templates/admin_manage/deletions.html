@@ -1,0 +1,4 @@
+{% extends "admin_manage/_page.html" %}
+{% block page_title %}Deletions{% endblock %}
+{% block intro %}The last {{ deletions|length }} deletions: what was deleted, when and by whom.{% endblock %}
+{% block manage %}<section class="ad-panel">{% include "admin_manage/_deletions.html" %}</section>{% endblock %}

@@ -19,107 +19,48 @@
 })();
 
 (function () {
-  const STATUS_CHIP_CLASS = {
-    Approved: 'chip chip-mint',
-    Rejected: 'chip chip-rose',
-    Suspended: 'chip chip-rose',
-    Review: 'chip',
-    Pending: 'chip',
-  };
+  try { window.JFReasons = JSON.parse(document.getElementById('ad-reasons').textContent); } catch (e) { window.JFReasons = []; }
+  const DONE = 'jf-admin-done';           // admin-manage.js shows it after the page has loaded again
+  const DECIDED = { approve: 'Job approved. It is online now.', reject: 'Job rejected. It is offline.',
+    review: 'Job is under review and offline.', suspend: 'Job suspended. It is offline.' };
 
-  let activeFilter = 'all';
-
-  function applyFilter() {
-    document.querySelectorAll('[data-job-row]').forEach((row) => {
-      const show = activeFilter === 'all' || row.dataset.status === activeFilter;
-      row.style.display = show ? '' : 'none';
-    });
-    document.querySelectorAll('[data-job-row-mobile]').forEach((row) => {
-      const show = activeFilter === 'all' || row.dataset.status === activeFilter;
-      row.style.display = show ? '' : 'none';
-    });
+  async function send(url, body) {
+    try {
+      const resp = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+      const data = await resp.json().catch(() => ({}));
+      return resp.ok && data.ok ? data : { error: data.error || data.message || 'Nothing was changed. Please try again.' };
+    } catch (e) { return { error: 'No connection. Nothing was changed.' }; }
   }
 
-  document.querySelectorAll('.moderation-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.moderation-tab').forEach((t) => t.classList.remove('active', 'bg-white', 'shadow-sm', 'text-navy'));
-      tab.classList.add('active', 'bg-white', 'shadow-sm', 'text-navy');
-      activeFilter = tab.dataset.filter;
-      applyFilter();
-    });
-  });
-  document.querySelector('.moderation-tab.active')?.classList.add('bg-white', 'shadow-sm', 'text-navy');
+  function finish(data, message, next) {
+    if (data.error) { window.JFDialog.say(data.error); return; }
+    try { sessionStorage.setItem(DONE, message); } catch (e) { /* private window: no message */ }
+    if (next) window.location.assign(next); else window.location.reload();
+  }
 
-  const REASON = 'Reason for the employer (optional). They get it as a notification.';
+  const reason = (title, text, ok) => window.JFDialog.open({ title, text, ok, danger: true,
+    field: { label: 'Reason for the employer (optional)', max: 300, picks: window.JFReasons } });
 
-  window.moderate = async function (jobId, action) {
+  async function moderate({ moderateId: id, moderateAction: action, title, next }) {
+    const name = title ? `“${title}”` : `job ${id}`;
     if (action === 'delete') {
-      if (!confirm('Are you sure you want to permanently delete this job posting? This will remove all associated applications.')) return;
-      const reason = prompt(REASON);
-      if (reason === null) return;
-      try {
-        const resp = await fetch(`/api/admin/jobs/${jobId}/delete`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }),
-        });
-        const res = await resp.json();
-        if (res.ok) {
-          document.querySelector(`[data-job-row="${jobId}"]`)?.remove();
-          document.querySelector(`[data-job-row-mobile="${jobId}"]`)?.remove();
-          if (typeof showToast === 'function') showToast('Job permanently deleted.', { icon: 'trash-2' });
-        } else {
-          alert(res.error || res.message || 'Failed to delete job.');
-        }
-      } catch (err) {
-        alert('Network error while deleting job.');
-      }
+      const why = await reason(`Delete ${name}?`, 'The job and all its applications are gone for good. The employer gets a message.', 'Delete');
+      if (why !== null) finish(await send(`/api/admin/jobs/${id}/delete`, { reason: why }), 'Job deleted.', next);
       return;
     }
+    let why = '';
+    if (action === 'reject') why = await reason(`Reject ${name}?`, 'Job seekers can’t see it. The employer can correct it and send it again.', 'Reject');
+    if (action === 'suspend') why = await reason(`Suspend ${name}?`, 'Job seekers can’t see it, and the employer can’t change it.', 'Suspend');
+    if (why !== null) finish(await send(`/api/admin/jobs/${id}/moderate`, { action, reason: why }), DECIDED[action]);
+  }
 
-    const labelMap = { approve: 'Approved', reject: 'Rejected', review: 'Review', suspend: 'Suspended' };
-    const newStatus = labelMap[action];
-    const reason = action === 'approve' || action === 'review' ? '' : prompt(REASON);
-    if (reason === null) return;
-    let problem = '';
-    try {
-      const resp = await fetch(`/api/admin/jobs/${jobId}/moderate`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, reason }),
-      });
-      if (!resp.ok) problem = (await resp.json().catch(() => ({}))).error || 'The job could not be changed.';
-    } catch (e) { problem = 'Network error. Please try again.'; }
-    if (problem) { showToast(problem, { icon: 'alert-circle' }); return; }
-    const row = document.querySelector(`[data-job-row="${jobId}"]`);
-    const rowMobile = document.querySelector(`[data-job-row-mobile="${jobId}"]`);
-    if (row) row.dataset.status = newStatus;
-    if (rowMobile) rowMobile.dataset.status = newStatus;
-    const chip = document.querySelector(`[data-status-chip="${jobId}"]`);
-    const chipMobile = document.querySelector(`[data-status-chip-mobile="${jobId}"]`);
-    [chip, chipMobile].forEach((el) => {
-      if (!el) return;
-      el.className = STATUS_CHIP_CLASS[newStatus] || 'chip';
-      el.textContent = newStatus;
-    });
-    applyFilter();
-    if (typeof showToast === 'function') showToast(`Job marked as ${newStatus.toLowerCase()}.`, { icon: 'shield-check' });
-  };
-
-  window.adminDeleteUser = async function(userType, userId, email) {
-    if (!confirm(`Are you sure you want to permanently delete ${userType} account (${email})? All data and associated listings will be removed.`)) return;
-    const reason = userType === 'employer' ? prompt('Reason for the employer (optional). They get it by email.') : '';
-    if (reason === null) return;
-    try {
-      const resp = await fetch(`/api/admin/users/${userType}/${userId}/delete`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) });
-      const res = await resp.json();
-      if (res.ok) {
-        document.querySelector(`[data-user-row="${userType}-${userId}"]`)?.remove();
-        if (typeof showToast === 'function') showToast(`${userType.toUpperCase()} account deleted.`, { icon: 'trash-2' });
-      } else {
-        alert(res.error || 'Failed to delete account.');
-      }
-    } catch (err) {
-      alert('Network error while deleting account.');
-    }
-  };
+  async function deleteUser({ deleteUser: id, userType, email, next }) {
+    const employer = userType === 'employer';
+    const why = await window.JFDialog.open({ title: `Delete the account of ${email}?`, ok: 'Delete', danger: true,
+      text: employer ? 'The company, its job ads and all applications to them are gone for good.' : 'The profile, the CV and all applications are gone for good.',
+      field: employer ? { label: 'Reason for the employer (optional). They get it by email.', max: 300 } : null });
+    if (why !== null) finish(await send(`/api/admin/users/${userType}/${id}/delete`, { reason: why }), 'Account deleted.', next);
+  }
 
   async function employerHistory(button) {
     const row = button.closest('tr');
@@ -142,7 +83,7 @@
       const item = document.createElement('li');
       item.className = 'break-words';
       const what = document.createElement('strong');
-      what.textContent = `${entry.at.slice(0, 16).replace('T', ' ')} UTC · ${entry.what}`;
+      what.textContent = `${entry.what}, ${entry.at.slice(0, 16).replace('T', ' ')} UTC`;
       item.append(what, document.createElement('br'), entry.detail || '');
       list.append(item);
     });
@@ -150,110 +91,45 @@
   }
 
   async function messageEmployer(button) {
-    const message = (prompt(`Message to ${button.dataset.email}. They get it as a notification and by email (up to 500 characters).`) || '').trim();
+    const message = await window.JFDialog.open({ title: `Message to ${button.dataset.email}`, ok: 'Send message',
+      text: 'They get it as a notification and by email.', field: { label: 'Your message', required: true, max: 500 } });
     if (!message) return;
-    let data;
-    try {
-      data = await (await fetch(`/api/admin/employers/${button.dataset.employerMessage}/message`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message }) })).json();
-    } catch (err) { data = {}; }
-    showToast(data.ok ? 'Message sent.' : (data.error || 'The message was not sent.'), { icon: data.ok ? 'check-circle-2' : 'alert-circle' });
+    finish(await send(`/api/admin/employers/${button.dataset.employerMessage}/message`, { message }), 'Message sent.');
   }
 
-  window.adminDeleteApplication = async function (id) {
-    if (!confirm('Permanently delete this application? The applicant and employer will no longer see it. This cannot be undone.')) return;
-    try {
-      const res = await (await fetch(`/api/admin/applications/${id}/delete`, { method: 'POST' })).json();
-      if (res.ok) {
-        document.querySelector(`[data-application-row="${id}"]`)?.remove();
-        if (typeof showToast === 'function') showToast('Application deleted.', { icon: 'trash-2' });
-      } else alert(res.error || 'Failed to delete application.');
-    } catch (err) { alert('Network error while deleting application.'); }
-  };
-
-  window.adminDeleteResume = async function (seekerId, email) {
-    if (!confirm(`Delete the stored resume content for ${email}? Their account stays active. This cannot be undone.`)) return;
-    try {
-      const res = await (await fetch(`/api/admin/users/seeker/${seekerId}/resume/delete`, { method: 'POST' })).json();
-      if (res.ok) { if (typeof showToast === 'function') showToast('Resume content deleted.', { icon: 'file-x' }); }
-      else alert(res.error || res.message || 'Failed to delete resume.');
-    } catch (err) { alert('Network error while deleting resume.'); }
-  };
-
-  window.resolveReport = async function (id) {
-    const row = document.querySelector(`[data-report-row="${id}"]`);
-    if (!row) return;
-    try {
-      const res = await fetch(`/api/admin/reports/${id}/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      if (!res.ok) { showToast('Could not update the report. Please try again.', { icon: 'alert-circle' }); return; }
-    } catch (e) { showToast('Network error. Please try again.', { icon: 'alert-circle' }); return; }
-    const statusEl = row.querySelector(`[data-report-status="${id}"]`);
-    statusEl.textContent = 'Resolved';
-    statusEl.style.color = '#0E7A64';
-    statusEl.classList.remove('text-rose');
-    row.querySelector('button')?.remove();
-    showToast('Report marked resolved.', { icon: 'check-circle-2' });
-  };
-
-  document.addEventListener('click', function(e) {
-    const modBtn = e.target.closest('[data-moderate-id]');
-    if (modBtn) {
-      e.preventDefault();
-      const id = modBtn.getAttribute('data-moderate-id');
-      const act = modBtn.getAttribute('data-moderate-action');
-      if (id && act && window.moderate) window.moderate(id, act);
-      return;
-    }
-    const resBtn = e.target.closest('[data-resolve-report]');
-    if (resBtn) {
-      e.preventDefault();
-      const rid = resBtn.getAttribute('data-resolve-report');
-      if (rid && window.resolveReport) window.resolveReport(rid);
-      return;
-    }
-    const history = e.target.closest('[data-employer-history]');
-    if (history) { employerHistory(history); return; }
-    const message = e.target.closest('[data-employer-message]');
-    if (message) { messageEmployer(message); return; }
-    const delBtn = e.target.closest('[data-delete-user], [data-delete-resume], [data-delete-application]');
-    if (delBtn) {
-      const d = delBtn.dataset;
-      if (d.deleteUser) window.adminDeleteUser(d.userType, d.deleteUser, d.email);
-      else if (d.deleteResume) window.adminDeleteResume(d.deleteResume, d.email);
-      else window.adminDeleteApplication(d.deleteApplication);
+  document.addEventListener('click', async (e) => {
+    const button = e.target.closest('[data-moderate-id], [data-resolve-report], [data-employer-history], [data-employer-message], [data-delete-user], [data-delete-resume]');
+    if (!button) return;
+    const d = button.dataset;
+    if (d.moderateId) moderate(d);
+    else if (d.resolveReport) finish(await send(`/api/admin/reports/${d.resolveReport}/resolve`), 'Report marked resolved.');
+    else if (d.employerHistory) employerHistory(button);
+    else if (d.employerMessage) messageEmployer(button);
+    else if (d.deleteUser) deleteUser(d);
+    else if (await window.JFDialog.confirm(`Delete the CV of ${d.email}? Their account stays. This cannot be undone.`, button)) {
+      finish(await send(`/api/admin/users/seeker/${d.deleteResume}/resume/delete`), 'CV deleted.');
     }
   });
-
-  applyFilter();
 })();
 
 
-// Location search scope (Australia only / Worldwide)
+// Settings: where locations can be searched (Australia only / worldwide)
 (function () {
   const card = document.getElementById('location-scope-card');
   if (!card) return;
   const buttons = card.querySelectorAll('[data-scope]');
-  const paint = (scope) => buttons.forEach((b) => {
-    const on = b.dataset.scope === scope;
-    b.setAttribute('aria-checked', on ? 'true' : 'false');
-    b.classList.toggle('bg-indigo', on); b.classList.toggle('text-white', on);
-    b.classList.toggle('text-ink/60', !on);
-  });
+  const paint = (scope) => buttons.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.scope === scope)));
   buttons.forEach((b) => b.addEventListener('click', async () => {
     if (b.getAttribute('aria-checked') === 'true') return;
-    const meta = document.querySelector('meta[name="csrf-token"]');
     buttons.forEach((x) => { x.disabled = true; });
     try {
       const res = await fetch('/api/admin/settings/location-scope', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': meta ? meta.content : '' },
-        body: JSON.stringify({ scope: b.dataset.scope }),
-      });
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope: b.dataset.scope }) });
       const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not save the setting.');
+      if (!res.ok || !data.ok) throw new Error(data.error || 'The setting was not saved.');
       paint(data.scope);
-      if (typeof showToast === 'function') showToast(data.scope === 'WORLD' ? 'Locations are now worldwide.' : 'Locations are now limited to Australia.', { icon: 'globe-2' });
-    } catch (e) { alert(e.message); }
+      window.showToast(data.scope === 'WORLD' ? 'Locations are now worldwide.' : 'Locations are now limited to Australia.', { icon: 'globe-2' });
+    } catch (e) { window.JFDialog.say(e.message); }
     buttons.forEach((x) => { x.disabled = false; });
   }));
 })();

@@ -42,8 +42,11 @@ def test_a_deleted_employer_is_told_by_email_where_to_ask(admin, monkeypatch):
 PAGES = [("/payments", "payments.view"), ("/plans", "payments.view"), ("/jobs", "jobs.edit"), ("/jobs/new", "jobs.edit"),
          ("/applications", "applications.manage"), ("/prices", "prices.manage"), ("/content", "content.manage"),
          ("/content/home", "content.manage"), ("/reviews", "reviews.manage"),
-         ("/services", "services.manage")]
-CALLS = [("/payments/1/refund-decline", "payments.view", True), ("/jobs", "jobs.edit", False), ("/jobs/1", "jobs.edit", False),
+         ("/services", "services.manage"), ("/check-jobs", "jobs.moderate"), ("/reports", "jobs.moderate"),
+         ("/employers", "users.manage"), ("/employers/1", "users.manage"), ("/seekers", "users.manage"),
+         ("/insights", "dashboard.view"), ("/deletions", "audit.view"), ("/settings", "settings.manage"), ("/automation", "settings.manage")]
+CALLS = [("/automation", "settings.manage", True), ("/jobs/bulk", "jobs.moderate", False), ("/search", "users.manage", False), ("/export/jobs", "dashboard.view", True),
+         ("/payments/1/refund-decline", "payments.view", True), ("/jobs", "jobs.edit", False), ("/jobs/1", "jobs.edit", False),
          ("/applications", "applications.manage", False), ("/applications/1/stage", "applications.manage", False),
          ("/prices", "prices.manage", True), ("/prices/standard", "prices.manage", True),
          ("/prices/standard/active", "prices.manage", True), ("/prices/standard/delete", "prices.manage", True),

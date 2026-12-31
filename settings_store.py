@@ -63,10 +63,10 @@ def set(key, value):
     return True, "Saved."
 
 
-def claim(key):
+def claim(key, value="1"):
     """True for the first caller only, on all servers together. Used to do something exactly once."""
     try:
-        get_db().table("app_settings").insert({"key": key, "value": "1"}).execute()
+        get_db().table("app_settings").insert({"key": key, "value": value}).execute()
         return True
     except Exception as exc:                # already claimed, or the table is missing
         log.debug("claim %s refused (%s)", key, type(exc).__name__)

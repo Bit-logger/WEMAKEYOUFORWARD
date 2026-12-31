@@ -33,7 +33,6 @@ import seeker_portal
 import chatbot
 import client_ip
 import cv_files
-import encryption
 import geo
 import inbox
 import insights
@@ -45,8 +44,12 @@ import reviews
 import safe_json
 import salary_guide
 import admin_auth
+import admin_auto
+import admin_desk
+import admin_insights
 import applicant_export
 import admin_manage
+import admin_people
 import admin_records
 import admin_routes
 import admin_store
@@ -703,7 +706,8 @@ def checkout():
 
 
 APPLICANTS_SHOWN = 50       # in each column; "Show more" adds as many again
-ADMIN_JOBS_SHOWN = 50       # on the dashboard, waiting jobs first; the Jobs page has all of them
+ADMIN_JOBS_SHOWN = 8        # on the dashboard, waiting jobs first; the Jobs page has all of them
+ADMIN_PEOPLE_SHOWN = 5      # the newest accounts on the dashboard; the Employers and Job seekers pages have all of them
 
 
 @app.route("/applicants")
@@ -750,33 +754,20 @@ def admin():
     if not admin_auth.has_permission("dashboard.view", me):
         return render_template("404.html"), 404
     can = lambda perm: admin_auth.has_permission(perm, me)  # noqa: E731
+    days = admin_insights.period(request.args.get("days", type=int))
     every_job = [j for j in data.all_jobs() if j["status"] != "Draft"]
-    live_jobs = [j for j in every_job if job_store.is_live(j)]
-    pending_jobs = [j for j in every_job if j["status"] == "Pending"]
-    rejected_jobs = [j for j in every_job if j["status"] == "Rejected"]
-    stats = job_store.platform_stats()
-    seekers = []
-    employers = []
+    order = {"Pending": 0, "Review": 1}
+    seekers = employers = []
     if can("users.manage"):                 # personal data is only loaded for admins allowed to manage users
-        seekers = db.get_db().table("seekers").select("id, email, full_name, created_at").order("created_at", desc=True).limit(20).execute().data or []
-        seekers = [encryption.decrypt_row("seekers", r) for r in seekers]
-        employers = db.get_db().table("employers").select("id, email, created_at, companies(name, registered_name)").order("created_at", desc=True).limit(100).execute().data or []
-        team = {c["id"]: c["owner_id"] for c in job_store.colleagues()}
-        companies = admin_records._employers(team.values()) if team else {}
-        for e in employers:
-            e["team_of"] = companies.get(team.get(e["id"]), {}).get("name")
-    return render_template("admin.html", stats=stats, live_jobs=live_jobs,
-                            pending_jobs=pending_jobs, rejected_jobs=rejected_jobs,
-                            all_jobs=(pending_jobs + [j for j in every_job if j["status"] != "Pending"])[:ADMIN_JOBS_SHOWN],
-                            jobs_total=len(every_job),
-                            applications_total=sum(j["applications_count"] for j in every_job), reports=job_store.reports(), revenue=stats["revenue_month"],
-                            deletions=job_store.deletions(50) if can("audit.view") else [],
-                            revenue_trend=job_store.revenue_by_month() if can("payments.view") else [],
-                            seekers=seekers, employers=employers,
-                            applications=job_store.admin_applications(60) if can("applications.manage") else [],
-                            services_due=services.due() if can("services.manage") else [],
-                            location_scope=settings_store.location_scope(), location_scopes=settings_store.SCOPES,
-                            me=admin_auth.public_admin(me), can=can, admin_base=f"/{ADMIN_PATH}")
+        seekers, employers = admin_people.seekers()[0][:ADMIN_PEOPLE_SHOWN], admin_people.employers()[0][:ADMIN_PEOPLE_SHOWN]
+    return render_template("admin.html", overview=admin_insights.overview(days, money=can("payments.view")),
+                           periods=admin_insights.PERIODS, days=days, waiting=admin_desk.waiting(can), age=admin_desk.age,
+                           live_total=sum(1 for j in every_job if job_store.is_live(j)),
+                           all_jobs=sorted(every_job, key=lambda j: order.get(j["status"], 2))[:ADMIN_JOBS_SHOWN],
+                           jobs_total=len(every_job), state=admin_records.job_state, seekers=seekers, employers=employers,
+                           services_due=services.due() if can("services.manage") else [],
+                           deletions=job_store.deletions(5) if can("audit.view") else [], reasons=admin_desk.REASONS,
+                           me=admin_auth.public_admin(me), can=can, admin_base=f"/{ADMIN_PATH}")
 
 
 @app.post("/api/admin/settings/location-scope")
@@ -950,6 +941,8 @@ def api_edit_draft(job_id):
     status = job_store.save_edit(current_employer(), before, row)
     if not status:
         return jsonify({"ok": False, "error": "This job is no longer a draft."}), 409
+    if status in ("Pending", "Approved"):
+        admin_auto.run_soon()                   # a corrected ad can go online again, a changed one is checked again
     return jsonify({"ok": True, "job_id": job_id, "status": status})
 
 
@@ -1100,17 +1093,12 @@ def api_moderate(job_id):
     job = data.get_job(job_id)
     if not job:
         return jsonify({"ok": False}), 404
-    mapping = {"approve": "Approved", "reject": "Rejected", "review": "Review", "suspend": "Suspended"}
-    if action == "approve" and job["status"] in (job_store.EXPIRED, "Draft"):
-        return jsonify({"ok": False, "error": "This job's paid time is over or not paid yet. The employer has to pay "
-                                              "for it before it can go live."}), 409
-    if action in mapping:
-        before = job["status"]
-        job_store.set_status(job, mapping[action])
-        if mapping[action] != before:
-            inbox.job_moderated(job, mapping[action], _admin_reason())
-        return jsonify({"ok": True, "status": mapping[action]})
-    return jsonify({"ok": False}), 400
+    if action not in admin_desk.ACTIONS:
+        return jsonify({"ok": False}), 400
+    status, problem = admin_desk.moderate(job, action, _admin_reason())
+    if problem:
+        return jsonify({"ok": False, "error": problem}), 409
+    return jsonify({"ok": True, "status": status})
 
 
 @app.post("/api/admin/reports/<int:report_id>/resolve")
